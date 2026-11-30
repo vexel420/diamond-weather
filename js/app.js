@@ -1,9 +1,9 @@
-import { AIRPORTS, AIRLINES, TRANSIT_LABEL } from './data.js?v=14';
+import { AIRPORTS, AIRLINES, TRANSIT_LABEL } from './data.js?v=15';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate,
   attachWeather, attachPrices, attachEspnPrices, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=14';
+} from './core.js?v=15';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -438,16 +438,19 @@ function render() {
   $('pairs').innerHTML = pairsHTML();
 
   const byTime = (a, b) => a.start - b.start;
+  const left = Math.max(0, shown.length - listLimit);
+  const more = left ? `<div class="more-row"><button class="btn ghost" data-do="more-games" type="button">Show ${Math.min(PAGE, left)} more</button><span class="muted">${left} more not shown yet</span></div>` : '';
   if (prefs.sort === 'time') {
-    const days = [...new Set(shown.map(g => g.date))].sort();
+    const all = shown.slice().sort((a, b) => a.date.localeCompare(b.date) || byTime(a, b)).slice(0, listLimit);
+    const days = [...new Set(all.map(g => g.date))];
     list.innerHTML = days.map(d => {
-      const l = shown.filter(g => g.date === d).sort(byTime);
-      return `<h3 class="group">${esc(niceDate(d))} <small>${l.length} game${l.length > 1 ? 's' : ''}</small></h3><div class="cards">${l.map(g => cardHTML(g, 0, false)).join('')}</div>`;
-    }).join('');
+      const l = all.filter(g => g.date === d), total = shown.filter(g => g.date === d).length;
+      return `<h3 class="group">${esc(niceDate(d))} <small>${total} game${total > 1 ? 's' : ''}</small></h3><div class="cards">${l.map(g => cardHTML(g, 0, false)).join('')}</div>`;
+    }).join('') + more;
   } else {
     const val = { best: g => g.best, wx: g => g.wxScore, transit: g => g.transitScore, trip: g => g.tripScore ?? -1, price: g => (g.price == null ? -1e6 : -g.price) }[prefs.sort];
-    const l = shown.slice().sort((a, b) => (val(b) - val(a)) || (b.best - a.best) || byTime(a, b));
-    list.innerHTML = `<div class="cards">${l.map((g, i) => cardHTML(g, prefs.sort === 'best' ? i + 1 : 0, prefs.span > 1)).join('')}</div>`;
+    const l = shown.slice().sort((a, b) => (val(b) - val(a)) || (b.best - a.best) || byTime(a, b)).slice(0, listLimit);
+    list.innerHTML = `<div class="cards">${l.map((g, i) => cardHTML(g, prefs.sort === 'best' ? i + 1 : 0, prefs.span > 1)).join('')}</div>` + more;
   }
 
   const foot = $('foot'); foot.hidden = false;
@@ -492,8 +495,11 @@ function syncControls() {
 const fmtMin = m => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? 'AM' : 'PM'}`; };
 
 // ───────── Events ─────────
-function setAnchor(s) { if (s) { anchor = s; open.clear(); load(); } }
-function refilter() { store(); pairs = findPairs(games.filter(passes)); render(); }
+// Long lists start with the first 40 games; "Show more" adds 40 at a time
+const PAGE = 40;
+let listLimit = PAGE;
+function setAnchor(s) { if (s) { anchor = s; open.clear(); listLimit = PAGE; load(); } }
+function refilter() { store(); listLimit = PAGE; pairs = findPairs(games.filter(passes)); render(); }
 function replan() { store(); rescore(); render(); }
 
 $('prevBtn').onclick = () => setAnchor(addDays(anchor, -prefs.span));
@@ -540,7 +546,7 @@ $('sports').onclick = e => {
   else prefs.sports = prefs.sports.includes(s) ? prefs.sports.filter(x => x !== s) : [...prefs.sports, s];
   store(); setAnchor(anchor);
 };
-$('sortSel').onchange = e => { prefs.sort = e.target.value; store(); render(); };
+$('sortSel').onchange = e => { prefs.sort = e.target.value; listLimit = PAGE; store(); render(); };
 $('unitSeg').onclick = e => { const b = e.target.closest('button'); if (b) { prefs.units = b.dataset.u; store(); render(); } };
 $('basisSeg').onclick = e => { const b = e.target.closest('button'); if (b) { prefs.tempBasis = b.dataset.b; refilter(); } };
 $('transitOpts').onchange = () => { prefs.transitOk = [...document.querySelectorAll('#transitOpts input:checked')].map(i => +i.dataset.level); refilter(); };
@@ -568,8 +574,9 @@ function act(el) {
     case 'reload': load(); break;
     case 'reset': resetFilters(); break;
     case 'jump': setAnchor(el.dataset.date); break;
+    case 'more-games': listLimit += PAGE; render(); break;
     case 'pair': {
-      open.add(el.dataset.a); open.add(el.dataset.b); render();
+      open.add(el.dataset.a); open.add(el.dataset.b); listLimit = Math.max(listLimit, games.length); render();   // both games must be on the page
       document.querySelector(`.game[data-id="${el.dataset.a}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       break;
     }
@@ -594,7 +601,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=14')
+  airportLoad ||= fetch('data/airports.json?v=15')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

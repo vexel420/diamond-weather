@@ -259,6 +259,7 @@ h3.group small { font-size: 13.5px; font-weight: 450; color: var(--faint); lette
 .empty .acts { margin-top: 8px; }
 .skel { height: 86px; border-radius: var(--r); background: linear-gradient(100deg, var(--wash) 40%, #fbfbfc 50%, var(--wash) 60%); background-size: 200% 100%; }
 @media (prefers-reduced-motion: no-preference) { .skel { animation: sweep 1.3s linear infinite; } @keyframes sweep { to { background-position: -200% 0; } } }
+.more-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 16px; font-size: 14px; }
 .foot { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 13px; color: var(--sub); max-width: 80ch; }
 
 /* ── Dialog ── */

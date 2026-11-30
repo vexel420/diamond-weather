@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, AIRLINES, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=14';
+import { AIRPORTS, AIRLINES, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=15';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -28,7 +28,19 @@ export function clock(ms, tz, withZone) {
 }
 const hourKey = ms => new Date(ms).toISOString().slice(0, 13) + ':00';
 
-async function getJSON(url, ms = 12000, tries = 2) {
+// Replies are kept for 10 minutes, so going back to a tab or dates you just looked at is instant.
+// Identical requests made at the same time share one download.
+const CACHE_MS = 10 * 60 * 1000;
+const replies = new Map();
+function getJSON(url, ms = 12000, tries = 2) {
+  const hit = replies.get(url);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.reply;
+  const reply = fetchJSON(url, ms, tries);
+  replies.set(url, { at: Date.now(), reply });
+  reply.catch(() => replies.delete(url));   // never keep a failure
+  return reply;
+}
+async function fetchJSON(url, ms, tries) {
   for (let n = 1; ; n++) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
@@ -205,7 +217,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=14').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=15').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
