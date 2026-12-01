@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=16">
+<link rel="stylesheet" href="css/styles.css?v=17">
 </head>
 <body>
 <header class="top">
@@ -179,6 +179,11 @@
     </fieldset>
     <label class="row"><span>Earliest I'll leave home</span><select class="field" id="earliestIn"></select></label>
     <hr>
+    <label class="row"><span>AeroDataBox key, for live flight checks</span>
+      <input class="field" id="adbIn" placeholder="Paste your RapidAPI key" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint">Optional, for your own use. Free from the Basic plan at <a href="https://rapidapi.com/aedbx-aedbx/api/aerodatabox" target="_blank" rel="noopener">rapidapi.com/aedbx-aedbx/api/aerodatabox</a>. It lets you check a game's exact date, including flights outside the US. Saved only in this browser.</p>
+    <hr>
     <label class="row"><span>SeatGeek client ID, for live ticket prices</span>
       <input class="field" id="sgIn" placeholder="Paste your client ID" autocomplete="off" spellcheck="false">
     </label>
@@ -190,6 +195,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=16"></script>
+<script type="module" src="js/app.js?v=17"></script>
 </body>
 </html>

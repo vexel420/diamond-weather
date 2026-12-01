@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=16';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=17';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate,
-  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=16';
+  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
+} from './core.js?v=17';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +24,7 @@ const POWER = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'Big East'];
 const DEFAULTS = {
   sports: ALL_SPORTS, knownSports: ALL_SPORTS, tab: 'pro', confs: [], span: 3, sort: 'best',
   minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false,
-  home: '', airlines: [], stops: true, earliest: 360, cushion: 45, sgKey: ''
+  home: '', airlines: [], stops: true, earliest: 360, cushion: 45, sgKey: '', adbKey: ''
 };
 let prefs = { ...DEFAULTS };
 let saved = new Set();
@@ -231,6 +231,7 @@ function tripFact(g) {
   else if (t.kind === 'same') sub = `${n(t.out.length + t.more)} there in time, home the next day`;
   else sub = `Nothing lands in time on game day`;
   if (g.tbd && t.kind !== 'local') sub = 'Start time not confirmed';
+  if (t.live) sub += ' (checked live)';
   return `<div class="fact"><div class="k"><span class="dot g${tone}"></span> ${TRIP_LABEL[t.kind]}</div><div class="s">${esc(sub)}</div></div>`;
 }
 function priceFact(g) {
@@ -337,7 +338,7 @@ function planHTML(g) {
   if (t?.kind === 'local') li.push(`<li class="yes"><span>${esc(t.airport)} is in your home area. No flight needed.</span></li>`);
   const head = `<ul>${li.join('')}</ul>`;
   if (!t || t.kind === 'local') return `<div class="plan">${head}</div>`;
-  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">There's no schedule data for this trip. The schedules come from US Department of Transportation records, which cover domestic flights by US airlines only.</p></div>`;
+  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">There's no schedule data for this trip. The schedules come from US Department of Transportation records, which cover domestic flights by US airlines only.</p>${liveHTML(g, t)}</div>`;
   const tz = c => AIRPORTS[c]?.[3];
   const name = a => AIRLINE_NAME[a] || a;
   const itin = it => {
@@ -345,7 +346,7 @@ function planHTML(g) {
     const stop = it.legs.length > 1
       ? `1 stop in ${it.legs[0].to}, ${Math.round((it.legs[1].dep - it.legs[0].arr) / 60000)} min to connect`
       : 'Nonstop';
-    const flights = it.legs.map(l => `${name(l.air)} ${l.num} ${l.from} to ${l.to}${l.op && l.op !== l.air ? ` (operated by ${OPERATOR_NAME[l.op] || l.op})` : ''}, on time ${l.ontime}%`).join('; ');
+    const flights = it.legs.map(l => `${name(l.air)} ${l.num} ${l.from} to ${l.to}${l.op && l.op !== l.air ? ` (operated by ${l.opName || OPERATOR_NAME[l.op] || l.op})` : ''}${l.ontime != null ? `, on time ${l.ontime}%` : ''}`).join('; ');
     return `<li><span class="when">${clock(first.dep, tz(first.from))} to ${clock(last.arr, tz(last.to))}<span>${stop}</span></span><span class="fl">${esc(flights)}</span></li>`;
   };
   const list = its => its.length ? `<ul class="itins">${its.map(itin).join('')}</ul>` : '';
@@ -361,7 +362,23 @@ function planHTML(g) {
       ? `<h5>Home, ${dayName(t.backDay)}</h5><p class="hint">${t.backDay === g.date ? `${t.kind === 'red' ? 'These fly overnight and land the next morning. ' : ''}Leaving after about ${clock(t.freeAt, tz(t.airport))}, once you're back through security.` : 'Nothing gets you home the same night, so these are the next day.'}</p>${list(t.back)}`
       : `<h5>Home</h5><p class="hint">No flights home on ${esc(airlineText())} the same night or the next day.</p>`;
   }
-  return `<div class="plan">${head}${body}<p class="cap">Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.</p></div>`;
+  const source = t.live
+    ? `Live airline timetables for these dates on ${esc(airlineText())}, checked ${new Date(t.live).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, from AeroDataBox. Times are local. This can't see seat loads, so check your airline's non-rev listing before you go.`
+    : `Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.`;
+  return `<div class="plan">${head}${body}${t.live ? '' : liveHTML(g, t)}<p class="cap">${source}</p></div>`;
+}
+// The live-check button, for anyone who has added their own AeroDataBox key
+const liveState = new Map();   // game id: 'busy' with progress, or an error
+function liveHTML(g, t) {
+  if (!prefs.adbKey) return '';
+  const st = liveState.get(g.id);
+  const used = liveUnitsUsed();
+  if (st?.busy) return `<div class="acts"><button class="btn ghost" type="button" disabled>Checking live flights${st.n ? ` (${st.n})` : ''}…</button></div>`;
+  const err = st?.why === 'key' ? 'AeroDataBox didn\'t accept the key. Check it in settings, and that you subscribed to the Basic plan.'
+    : st?.why === 'limit' ? 'AeroDataBox says the limit is reached: too many checks this month, or too fast. Try again later.'
+    : st?.why ? 'The live check didn\'t finish. AeroDataBox may be busy; try again.' : '';
+  return `<div class="acts live"><button class="btn ghost" data-do="live" type="button">Check live flights for ${esc(niceDate(g.date, { month: 'short', day: 'numeric' }))}</button>
+    <span class="muted">Usually ${LIVE_UNITS * 4} units, more if game day doesn't work. ${used} of ${LIVE_FREE} free units used this month.</span></div>${err ? `<p class="hint warn">${err}</p>` : ''}`;
 }
 
 function cardHTML(g, rank, showDate) {
@@ -603,6 +620,13 @@ function act(el) {
     case 'save': if (g) { saved.has(g.venueKey) ? saved.delete(g.venueKey) : saved.add(g.venueKey); refilter(); } break;
     case 'stops': prefs.stops = true; replan(); break;
     case 'settings': openSettings(); break;
+    case 'live': if (g && !liveState.get(g.id)?.busy) {
+      liveState.set(g.id, { busy: true, n: 0 }); render();
+      checkLive(g, prefs, n => { liveState.set(g.id, { busy: true, n }); render(); })
+        .then(() => liveState.delete(g.id))
+        .catch(e => { console.warn('Live check failed', e); liveState.set(g.id, { why: e.why || 'down' }); })
+        .then(() => { rescore(); render(); });
+    } break;
     case 'reload': load(); break;
     case 'reset': resetFilters(); break;
     case 'jump': setAnchor(el.dataset.date); break;
@@ -632,7 +656,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=16')
+  airportLoad ||= fetch('data/airports.json?v=17')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
@@ -689,7 +713,7 @@ function openSettings() {
   $('homeIn').value = prefs.home ? (prefs.homeLabel || `${prefs.home}  ${AIRPORTS[prefs.home]?.[0] || ''}`.trim()) : '';
   $('homeClear').hidden = !prefs.home; $('homeList').hidden = true; $('homeMsg').hidden = true;
   document.querySelectorAll('#airlineOpts input').forEach(i => { i.checked = prefs.airlines.includes(i.value); });
-  $('earliestIn').value = prefs.earliest; $('cushionIn').value = prefs.cushion; $('sgIn').value = prefs.sgKey;
+  $('earliestIn').value = prefs.earliest; $('cushionIn').value = prefs.cushion; $('sgIn').value = prefs.sgKey; $('adbIn').value = prefs.adbKey;
   dlg.showModal();
   loadAirports().then(showMatches).catch(() => homeError("The airport list didn't load. Check your connection, then close and reopen settings."));
 }
@@ -717,7 +741,7 @@ $('tripForm').addEventListener('submit', e => {
     else { e.preventDefault(); homeError('Choose an airport from the list so the code is one we know.'); $('homeIn').focus(); showMatches(); return; }
   }
   const keyChanged = $('sgIn').value.trim() !== prefs.sgKey;
-  Object.assign(prefs, { airlines: [...document.querySelectorAll('#airlineOpts input:checked')].map(i => i.value), earliest: +$('earliestIn').value, cushion: +$('cushionIn').value, sgKey: $('sgIn').value.trim() });
+  Object.assign(prefs, { airlines: [...document.querySelectorAll('#airlineOpts input:checked')].map(i => i.value), earliest: +$('earliestIn').value, cushion: +$('cushionIn').value, sgKey: $('sgIn').value.trim(), adbKey: $('adbIn').value.trim() });
   if (!typed) { prefs.home = ''; prefs.homeInfo = null; prefs.homeLabel = ''; prefs.trip = 'any'; }
   else if (!pick.keep) {
     prefs.home = pick.code; prefs.homeLabel = airportLabel(pick);

@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=16';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=17';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -217,7 +217,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=16').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=17').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -634,7 +634,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=16').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=17').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   await Promise.all([zonesLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
@@ -689,9 +689,35 @@ function search(from, to, day, notBefore, deadline, ok, stops) {
   return tidy(out);
 }
 
-// What the schedules make possible for one game.
-// kinds: local (no flight needed), day (there and back the same day), same (there that day, home the next),
-// before (nothing lands in time on game day: go the day before), none (no flights on your airlines), nodata (no schedule)
+// What the flights make possible for one game, through one airport. `find(from, to, day, notBefore, deadline)`
+// returns the itineraries leaving `from` on `day` (local), from the yearly-ish schedule or from a live check.
+function tripFor(g, route, prefs, find, homeTz) {
+  const A = route.a, day = g.date;
+  const by = landBy(g, route, prefs);
+  const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN) * 60000;   // back at the airport, through security
+  const early = d => zonedTime(d, prefs.earliest, homeTz);
+  let outDay = day, backDay = day, kind;
+  let out = find(prefs.home, A, day, early(day), by);
+  let back = find(A, prefs.home, day, freeAt, null).filter(it => dateInZone(it.dep, tzOf(A)) === day);
+  if (out.length && back.length) {
+    // home the same night, or only on an overnight flight
+    kind = back.some(it => dateInZone(it.arr, homeTz) === day) ? 'day' : 'red';
+  } else {
+    if (!back.length) { backDay = addDays(day, 1); back = find(A, prefs.home, backDay, zonedTime(backDay, 0, tzOf(A)), null, zonedTime(backDay, 1019, tzOf(A))); }
+    if (out.length) kind = 'same';
+    else {
+      outDay = addDays(day, -1);
+      out = find(prefs.home, A, outDay, early(outDay), by);
+      kind = out.length ? 'before' : 'none';
+    }
+  }
+  const rank = { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind] + Math.min(out.length, 9) / 10;
+  return { kind, airport: A, out: out.slice(0, 8), back: back.slice(0, 8), more: Math.max(0, out.length - 8), outDay, backDay, by, freeAt, rank };
+}
+
+// kinds: local (no flight needed), day (there and back the same day), red (home on an overnight flight),
+// same (there that day, home the next), before (nothing lands in time on game day: go the day before),
+// none (no flights on your airlines), nodata (no schedule for this airport)
 export function planTrip(g, prefs) {
   g.trip = null;
   const H = prefs.home;
@@ -699,41 +725,161 @@ export function planTrip(g, prefs) {
   const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
   const homeTz = tzOf(H);
   const opts = [];
+  const live = liveDone.get(g.id);
   for (const route of g.info.routes) {
     const A = route.a;
     if (!AIRPORTS[A]) continue;
     const near = AIRPORTS[H] && miles(AIRPORTS[H][1], AIRPORTS[H][2], AIRPORTS[A][1], AIRPORTS[A][2]) < 60;
     if (A === H || near) { opts.push({ kind: 'local', airport: A, rank: 9 }); continue; }
+    if (live?.a === A && homeTz) {
+      // checked live for this date: use it, as long as the saved replies still cover today's settings
+      try {
+        const t = tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), homeTz);
+        opts.push({ ...t, live: live.at, rank: t.rank + 0.05 });
+        continue;
+      } catch (e) { if (!e.missing) throw e; }
+    }
     if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) { opts.push({ kind: 'nodata', airport: A, rank: 0 }); continue; }
-    const by = landBy(g, route, prefs);
-    const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN) * 60000;   // back at the airport, through security
-    const early = d => zonedTime(d, prefs.earliest, homeTz);
-    const day = g.date;
-    let outDay = day, backDay = day;
-    let out = search(H, A, day, early(day), by, ok, prefs.stops);
-    let back = search(A, H, day, freeAt, null, ok, prefs.stops).filter(it => dateInZone(it.dep, tzOf(A)) === day);
-    let kind;
-    if (out.length && back.length) {
-      // home the same night, or only on an overnight flight
-      const sameNight = back.filter(it => dateInZone(it.arr, homeTz) === day);
-      kind = sameNight.length ? 'day' : 'red';
-    }
-    else {
-      if (!back.length) { backDay = addDays(day, 1); back = search(A, H, backDay, zonedTime(backDay, 0, tzOf(A)), null, ok, prefs.stops); }
-      if (out.length) kind = 'same';
-      else {
-        outDay = addDays(day, -1);
-        out = search(H, A, outDay, early(outDay), by, ok, prefs.stops);
-        kind = out.length ? 'before' : 'none';
-      }
-    }
-    const rank = { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind] + Math.min(out.length, 9) / 10;
-    opts.push({ kind, airport: A, out: out.slice(0, 8), back: back.slice(0, 8), more: Math.max(0, out.length - 8),
-      outDay, backDay, by, freeAt, rank, month: ready(H).m });
+    const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops), homeTz);
+    opts.push({ ...t, month: ready(H).m });
   }
   opts.sort((x, y) => y.rank - x.rank);
   g.trip = opts[0] || null;
 }
+
+// ───────── Live check for one date (AeroDataBox through RapidAPI, the person's own key) ─────────
+// Each airport timetable call covers 12 hours and costs 2 of the free plan's 400 monthly units, so the site only
+// calls when asked, splits each day into two fixed halves (5 AM to 5 PM, 5 PM to 5 AM) and keeps every reply.
+export const LIVE_UNITS = 2, LIVE_FREE = 400;
+const LIVE_HOST = 'aerodatabox.p.rapidapi.com';
+const liveData = new Map();      // `${code}|${date}|${half}`: { deps: [flight], arrs: [flight] }
+const liveDone = new Map();      // game id: { a: airport checked, at: time checked }
+const LS_LIVE = 'diamondWeatherLive', LIVE_KEEP = 12 * 3600000;
+try {
+  const s = JSON.parse(localStorage.getItem(LS_LIVE) || 'null');
+  if (s) {
+    for (const [k, v] of s.data || []) if (Date.now() - v.at < LIVE_KEEP) liveData.set(k, v);
+    for (const [k, v] of s.done || []) if (Date.now() - v.at < LIVE_KEEP) liveDone.set(k, v);
+  }
+} catch { /* storage unavailable */ }
+const saveLive = () => { try { localStorage.setItem(LS_LIVE, JSON.stringify({ data: [...liveData], done: [...liveDone] })); } catch { /* full or blocked */ } };
+export function liveUnitsUsed() {
+  try { const u = JSON.parse(localStorage.getItem('diamondWeatherUnits') || 'null'); return u?.m === new Date().toISOString().slice(0, 7) ? u.n : 0; } catch { return 0; }
+}
+const addUnits = n => { try { localStorage.setItem('diamondWeatherUnits', JSON.stringify({ m: new Date().toISOString().slice(0, 7), n: liveUnitsUsed() + n })); } catch { /* ignore */ } };
+
+const halfStart = (d, h, tz) => zonedTime(d, h ? 1020 : 300, tz);
+// The fixed halves of the day at `code` that cover the time from lo to hi
+function halvesFor(code, lo, hi) {
+  const tz = tzOf(code), out = [];
+  let d = dateInZone(lo, tz), h;
+  if (lo < halfStart(d, 0, tz)) { d = addDays(d, -1); h = 1; } else h = lo < halfStart(d, 1, tz) ? 0 : 1;
+  while (halfStart(d, h, tz) <= hi && out.length < 6) {
+    out.push(`${code}|${d}|${h}`);
+    if (h) { d = addDays(d, 1); h = 0; } else h = 1;
+  }
+  return out;
+}
+const parseUtc = s => s ? Date.parse(s.replace(' ', 'T')) : NaN;
+// One flight as the timetable lists it, merged with its code-share listings: every airline selling it, and who flies it
+function collect(list, here, dir) {
+  const byFlight = new Map();
+  for (const f of list || []) {
+    const mine = dir === 'd' ? f.departure : f.arrival, other = dir === 'd' ? f.arrival : f.departure;
+    const oc = other?.airport?.iata;
+    const dep = parseUtc((dir === 'd' ? mine : other)?.scheduledTime?.utc), arr = parseUtc((dir === 'd' ? other : mine)?.scheduledTime?.utc);
+    if (!oc || isNaN(dep) || isNaN(arr) || f.isCargo) continue;
+    if (other.airport.timeZone && !tzOf(oc)) zones[oc] = other.airport.timeZone;
+    const [air, num] = String(f.number || '').split(' ');
+    if (!air || !num) continue;
+    const k = `${oc}|${dep}|${arr}`;
+    let x = byFlight.get(k);
+    if (!x) byFlight.set(k, x = { from: dir === 'd' ? here : oc, to: dir === 'd' ? oc : here, dep, arr, sold: {}, op: '', opName: '' });
+    x.sold[air] ??= num;
+    if (f.codeshareStatus !== 'IsCodeshared') { x.op = air; x.opName = f.airline?.name || ''; }
+  }
+  return [...byFlight.values()];
+}
+async function fetchHalf(key, apiKey) {
+  const [code, d, h] = key.split('|');
+  const from = h === '1' ? `${d}T17:00` : `${d}T05:00`, to = h === '1' ? `${addDays(d, 1)}T04:59` : `${d}T16:59`;
+  const url = `https://${LIVE_HOST}/flights/airports/iata/${code}/${from}/${to}?withLeg=true&direction=Both&withCancelled=false&withCodeshared=true&withCargo=false&withPrivate=false&withLocation=false`;
+  const r = await fetch(url, { headers: { 'x-rapidapi-key': apiKey, 'x-rapidapi-host': LIVE_HOST } });
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error('key'), { why: 'key' });
+  if (r.status === 429) throw Object.assign(new Error('limit'), { why: 'limit' });
+  if (!r.ok && r.status !== 204) throw Object.assign(new Error('http ' + r.status), { why: 'down' });
+  addUnits(LIVE_UNITS);
+  const body = r.status === 204 ? {} : await r.json();
+  liveData.set(key, { at: Date.now(), deps: collect(body.departures, code, 'd'), arrs: collect(body.arrivals, code, 'a') });
+}
+// Itineraries from the live timetables; throws { missing } when a needed half hasn't been downloaded
+function liveSearch(from, to, day, notBefore, deadline, ok, stops, depUntil) {
+  const tzF = tzOf(from), tzT = tzOf(to);
+  if (!tzF || !tzT) return [];
+  const lo = Math.max(notBefore, zonedTime(day, depUntil ? 300 : 0, tzF));
+  const hi = Math.min(deadline || Infinity, depUntil || Infinity, zonedTime(addDays(day, 1), 0, tzF) - 60000);
+  if (hi < lo) return [];
+  const need = halvesFor(from, lo, hi);
+  // connections land at `to` from an hour after the first departure (not before 5 AM there) until the deadline,
+  // or up to 6 hours after the last departure and no later than 5 AM the next morning
+  const arrLo = Math.max(lo + 3600000, zonedTime(dateInZone(lo + 3600000, tzT), 300, tzT));
+  const arrHi = deadline || Math.min(hi + 6 * 3600000, zonedTime(addDays(day, 1), 299, tzT));
+  if (stops && arrHi > arrLo) need.push(...halvesFor(to, arrLo, arrHi));
+  const missing = need.filter(k => !liveData.has(k));
+  if (missing.length) throw { missing };
+  const pick = (code, dir) => need.filter(k => k.startsWith(code + '|')).flatMap(k => liveData.get(k)[dir]);
+  const carrier = (f, prefer) => prefer && f.sold[prefer] ? prefer : Object.keys(f.sold).find(ok);
+  const legOf = (f, air) => ({ air, num: f.sold[air], from: f.from, to: f.to, op: f.op, opName: f.opName, ontime: null, dep: f.dep, arr: f.arr });
+  const out = [];
+  const deps = pick(from, 'deps').filter(f => f.dep >= lo && f.dep <= hi);
+  for (const f of deps) {
+    if (f.to !== to || (deadline && f.arr > deadline)) continue;
+    const air = carrier(f);
+    if (air) out.push({ legs: [legOf(f, air)], dep: f.dep, arr: f.arr });
+  }
+  if (stops) {
+    const arrs = pick(to, 'arrs');
+    for (const f1 of deps) {
+      if (f1.to === to) continue;
+      for (const f2 of arrs) {
+        if (f2.from !== f1.to) continue;
+        const gap = (f2.dep - f1.arr) / 60000;
+        if (gap < MIN_CONNECT || gap > MAX_CONNECT || (deadline && f2.arr > deadline)) continue;
+        const air = Object.keys(f1.sold).find(c => ok(c) && f2.sold[c]);   // one ticket: the same airline both ways
+        if (air) out.push({ legs: [legOf(f1, air), legOf(f2, air)], dep: f1.dep, arr: f2.arr });
+      }
+    }
+  }
+  return tidy(out);
+}
+// Check this game's date live: download the timetables the plan needs, one call a second, then plan again
+export async function checkLive(g, prefs, onStep) {
+  if (!prefs.adbKey || !prefs.home || !tzOf(prefs.home)) return null;
+  const routes = (g.info?.routes || []).filter(r => AIRPORTS[r.a]);
+  const route = routes.find(r => r.a === g.trip?.airport) || routes[0];
+  if (!route) return null;
+  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
+  let calls = 0;
+  for (let round = 0; round < 12; round++) {
+    try {
+      tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), tzOf(prefs.home));
+      liveDone.set(g.id, { a: route.a, at: Date.now() });
+      saveLive();
+      return { calls };
+    } catch (e) {
+      if (!e.missing) throw e;
+      for (const k of e.missing) {
+        if (calls) await new Promise(r => setTimeout(r, 1100));   // the free plan allows one call a second
+        await fetchHalf(k, prefs.adbKey);
+        calls++;
+        onStep?.(calls);
+      }
+      saveLive();
+    }
+  }
+  throw Object.assign(new Error('too many'), { why: 'down' });
+}
+export const liveChecked = id => liveDone.get(id) || null;
 export const TRIP_SCORE = { nodata: 50, local: 100, day: 100, red: 85, same: 72, before: 40, none: 15 };
 export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data' };
 export function scoreGame(g, prefs) {

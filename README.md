@@ -37,6 +37,14 @@ months old, and cover domestic flights by American, Delta, United, Southwest, Al
 (regional flights count under the airline they fly for). Airports outside the US show "No schedule data". The site
 can't see seat loads.
 
+### Live check (optional, personal use)
+
+With an AeroDataBox key (RapidAPI's free Basic plan: 400 units a month) entered in Trip settings, each game's
+details get a "Check live flights" button. It downloads the real timetables for that exact date (including airports
+outside the US), usually 4 calls of 2 units each, and replans the trip from them. Replies are kept in the browser for
+12 hours. The key is stored only in that browser, never in this repository. Free AeroDataBox plans are for personal
+use, so before other people use the live check, move to a paid plan or a server that holds the key.
+
 ## Publish with GitHub Pages
 
 1. Push this folder to a GitHub repository.
