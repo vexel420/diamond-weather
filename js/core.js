@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, AIRLINES, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=15';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=16';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -217,7 +217,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=15').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=16').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -599,19 +599,6 @@ export function miles(aLat, aLon, bLat, bLon) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-const ALL_HUBS = new Set(Object.values(AIRLINES).flatMap(x => x[1]));
-function nonstopLikely(home, dest, airline) {
-  const hubs = AIRLINES[airline]?.[1];
-  if (hubs) return hubs.includes(home) || hubs.includes(dest);
-  return ALL_HUBS.has(home) || ALL_HUBS.has(dest);
-}
-function flightMin(home, dest) {
-  const A = AIRPORTS[home], B = AIRPORTS[dest];
-  const d = miles(A[1], A[2], B[1], B[2]);
-  const wind = B[2] < A[2] ? 1.06 : 0.96; // westbound flights run longer
-  return { dist: d, mins: Math.max(50, Math.round((d / 470 * 60 + 38) * wind)) };
-}
-const STOP_MIN = 135;        // added by a connection: layover plus the detour
 export const DEPLANE = 25;   // gate to curb
 const EXIT = 15, CHECKIN = 45;
 
@@ -619,61 +606,143 @@ const EXIT = 15, CHECKIN = 45;
 // Built only from the game time and the transit notes, so it needs no flight data.
 export const landBy = (g, route, prefs) => g.start - (DEPLANE + route.mins + (prefs.cushion ?? 45)) * 60000;
 
-// kinds: local, day (out and back the same day), same (arrive the day of the game), before (go the day before), none
+// ───────── Real flights, from the airlines' schedules (data/flights, built by scripts/build-flights.py) ─────────
+export const AIRLINE_NAME = { AA: 'American', DL: 'Delta', UA: 'United', WN: 'Southwest', AS: 'Alaska', B6: 'JetBlue', F9: 'Frontier',
+  G4: 'Allegiant', NK: 'Spirit', HA: 'Hawaiian', SY: 'Sun Country' };
+export const OPERATOR_NAME = { OO: 'SkyWest', YX: 'Republic', '9E': 'Endeavor', MQ: 'Envoy', OH: 'PSA', C5: 'CommuteAir', G7: 'GoJet',
+  ZW: 'Air Wisconsin', QX: 'Horizon', PT: 'Piedmont', YV: 'Mesa', EV: 'ExpressJet', CP: 'Compass', HA: 'Hawaiian', AS: 'Alaska' };
+const MIN_CONNECT = 45, MAX_CONNECT = 300;   // minutes allowed between connecting flights
+const loaded = new Map();                    // airport code: its schedule file, once downloaded (null when there is none)
+let listed = null;                           // airports that have a schedule file
+const fileFor = code => {
+  if (!loaded.has(code)) {
+    if (listed && !listed.has(code)) { loaded.set(code, null); return null; }
+    const p = getJSON(`data/flights/${code}.json`, 15000, 1).then(d => {
+      const byOther = rows => { const m = new Map(); for (const r of rows) { if (!m.has(r[2])) m.set(r[2], []); m.get(r[2]).push(r); } return m; };
+      return { m: d.m, dBy: byOther(d.d), aBy: byOther(d.a) };
+    }).catch(() => null);
+    loaded.set(code, p);
+    p.then(v => loaded.set(code, v));
+  }
+  return loaded.get(code);
+};
+const ready = code => { const v = loaded.get(code); return v && typeof v.then !== 'function' ? v : null; };
+let zones = {};                              // every airport's time zone, for connections through any airport
+let zonesLoaded = null;
+// Download the schedules this list of games needs: the home airport and every airport near a venue
+export async function attachFlights(list, prefs) {
+  if (!prefs.home) return null;
+  const codes = new Set([prefs.home]);
+  for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
+  zonesLoaded ||= getJSON('data/airports.json?v=16').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
+  await Promise.all([zonesLoaded, ...[...codes].map(fileFor)]);
+  return ready(prefs.home)?.m || null;
+}
+export const scheduleMonth = home => ready(home)?.m || null;
+const tzOf = code => AIRPORTS[code]?.[3] || zones[code] || null;
+const dowBit = day => { const [y, m, d] = day.split('-').map(Number); return 1 << ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7); };
+const runs = (r, day) => (r[6] & dowBit(day)) !== 0;
+const leg = (r, from, to, day) => ({ air: r[0], num: r[1], from, to, op: r[8] || '', ontime: r[7],
+  dep: zonedTime(day, r[3], tzOf(from)), arr: zonedTime(addDays(day, r[5]), r[4], tzOf(to)) });
+// Keep the useful options: earliest first, no repeats of the same first flight with a worse arrival
+function tidy(list) {
+  list.sort((x, y) => x.dep - y.dep || x.arr - y.arr || x.legs.length - y.legs.length);
+  const seen = new Set(), out = [];
+  for (const it of list) {
+    const k = it.legs.map(l => l.air + l.num).join('>');
+    const first = it.legs[0].air + it.legs[0].num;
+    if (seen.has(k) || (it.legs.length > 1 && seen.has(first + '@' + it.dep))) continue;
+    seen.add(k); seen.add(first + '@' + it.dep);
+    out.push(it);
+  }
+  return out;
+}
+// Flights from `from` to `to` leaving on `day`: nonstop, and one stop on the same airline
+function search(from, to, day, notBefore, deadline, ok, stops) {
+  const F = ready(from), T = ready(to);
+  if (!F || !T) return null;
+  const out = [];
+  for (const r of F.dBy.get(to) || []) {
+    if (!ok(r[0]) || !runs(r, day)) continue;
+    const l = leg(r, from, to, day);
+    if (l.dep >= notBefore && (!deadline || l.arr <= deadline)) out.push({ legs: [l], dep: l.dep, arr: l.arr });
+  }
+  if (stops) for (const [via, firsts] of F.dBy) {
+    if (via === to || !tzOf(via)) continue;
+    const seconds = T.aBy.get(via);
+    if (!seconds) continue;
+    for (const r1 of firsts) {
+      if (!ok(r1[0]) || !runs(r1, day)) continue;
+      const l1 = leg(r1, from, via, day);
+      if (l1.dep < notBefore) continue;
+      const dayVia = dateInZone(l1.arr, tzOf(via));
+      for (const r2 of seconds) {
+        if (r2[0] !== r1[0] || !runs(r2, dayVia)) continue;
+        const l2 = leg(r2, via, to, dayVia);
+        const gap = (l2.dep - l1.arr) / 60000;
+        if (gap < MIN_CONNECT || gap > MAX_CONNECT || (deadline && l2.arr > deadline)) continue;
+        out.push({ legs: [l1, l2], dep: l1.dep, arr: l2.arr });
+      }
+    }
+  }
+  return tidy(out);
+}
+
+// What the schedules make possible for one game.
+// kinds: local (no flight needed), day (there and back the same day), same (there that day, home the next),
+// before (nothing lands in time on game day: go the day before), none (no flights on your airlines), nodata (no schedule)
 export function planTrip(g, prefs) {
   g.trip = null;
-  const home = AIRPORTS[prefs.home];
-  if (!home || !g.info?.routes?.length) return;
+  const H = prefs.home;
+  if (!H || !g.info?.routes?.length) return;
+  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
+  const homeTz = tzOf(H);
   const opts = [];
   for (const route of g.info.routes) {
-    const dest = AIRPORTS[route.a]; if (!dest) continue;
-    if (route.a === prefs.home || miles(home[1], home[2], dest[1], dest[2]) < 60) {
-      opts.push({ kind: 'local', airport: route.a, rank: 5, arriveBy: landBy(g, route, prefs) });
-      continue;
+    const A = route.a;
+    if (!AIRPORTS[A]) continue;
+    const near = AIRPORTS[H] && miles(AIRPORTS[H][1], AIRPORTS[H][2], AIRPORTS[A][1], AIRPORTS[A][2]) < 60;
+    if (A === H || near) { opts.push({ kind: 'local', airport: A, rank: 9 }); continue; }
+    if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) { opts.push({ kind: 'nodata', airport: A, rank: 0 }); continue; }
+    const by = landBy(g, route, prefs);
+    const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN) * 60000;   // back at the airport, through security
+    const early = d => zonedTime(d, prefs.earliest, homeTz);
+    const day = g.date;
+    let outDay = day, backDay = day;
+    let out = search(H, A, day, early(day), by, ok, prefs.stops);
+    let back = search(A, H, day, freeAt, null, ok, prefs.stops).filter(it => dateInZone(it.dep, tzOf(A)) === day);
+    let kind;
+    if (out.length && back.length) {
+      // home the same night, or only on an overnight flight
+      const sameNight = back.filter(it => dateInZone(it.arr, homeTz) === day);
+      kind = sameNight.length ? 'day' : 'red';
     }
-    const out = flightMin(prefs.home, route.a), back = flightMin(route.a, prefs.home);
-    const direct = nonstopLikely(prefs.home, route.a, prefs.airline);
-    const earliest = zonedTime(g.date, prefs.earliest, home[3]);
-    const latestHome = zonedTime(g.date, prefs.latest, dest[3]);
-    const arriveBy = landBy(g, route, prefs);
-    const leaveBy = stop => arriveBy - (out.mins + (stop ? STOP_MIN : 0)) * 60000;
-    const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN) * 60000;
-    const ways = [];
-    if (direct) ways.push(false);
-    if (prefs.stops) ways.push(true);
-    let best = null;
-    for (const stop of ways) {
-      const lb = leaveBy(stop);
-      const arrive = lb >= earliest;
-      const lastDep = latestHome - (stop ? 120 : 0) * 60000; // a connection home has to start earlier
-      const ret = arrive && freeAt <= lastDep;
-      const kind = ret ? 'day' : arrive ? 'same' : 'before';
-      const o = {
-        kind, stop, airport: route.a, direct, leaveBy: lb, freeAt, flight: out.mins + (stop ? STOP_MIN : 0),
-        backFlight: back.mins + (stop ? STOP_MIN : 0), dist: Math.round(out.dist),
-        rank: ({ day: 4, same: 3, before: 1 })[kind] + (stop ? 0 : 0.5)
-      };
-      if (!best || o.rank > best.rank) best = o;
+    else {
+      if (!back.length) { backDay = addDays(day, 1); back = search(A, H, backDay, zonedTime(backDay, 0, tzOf(A)), null, ok, prefs.stops); }
+      if (out.length) kind = 'same';
+      else {
+        outDay = addDays(day, -1);
+        out = search(H, A, outDay, early(outDay), by, ok, prefs.stops);
+        kind = out.length ? 'before' : 'none';
+      }
     }
-    if (!best) best = { kind: 'none', airport: route.a, direct, rank: 0, dist: Math.round(out.dist) };
-    best.nonstopBy = direct ? leaveBy(false) : null;
-    best.stopBy = prefs.stops ? leaveBy(true) : null;
-    best.earliest = earliest; best.latestHome = latestHome; best.outMin = out.mins; best.arriveBy = arriveBy; best.freeAt = freeAt;
-    opts.push(best);
+    const rank = { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind] + Math.min(out.length, 9) / 10;
+    opts.push({ kind, airport: A, out: out.slice(0, 8), back: back.slice(0, 8), more: Math.max(0, out.length - 8),
+      outDay, backDay, by, freeAt, rank, month: ready(H).m });
   }
   opts.sort((x, y) => y.rank - x.rank);
   g.trip = opts[0] || null;
 }
-export const TRIP_SCORE = { local: 100, day: 100, same: 72, before: 35, none: 20 };
-export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', same: 'Fly in that day', before: 'Go the day before', none: 'Needs a connection' };
-
+export const TRIP_SCORE = { nodata: 50, local: 100, day: 100, red: 85, same: 72, before: 40, none: 15 };
+export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data' };
 export function scoreGame(g, prefs) {
   scoreWeather(g);
   g.level = g.info?.level || 0;
   g.transitScore = TRANSIT_SCORE[g.level];
   g.arrivals = (g.info?.routes || []).filter(r => AIRPORTS[r.a]).map(r => ({ a: r.a, mins: r.mins, by: landBy(g, r, prefs) }));
   planTrip(g, prefs);
-  g.tripScore = g.trip ? TRIP_SCORE[g.trip.kind] : null;
+  g.tripScore = g.trip ? (TRIP_SCORE[g.trip.kind] ?? null) : null;
   g.best = g.tripScore == null
     ? Math.round(g.wxScore * 0.6 + g.transitScore * 0.4)
     : Math.round(g.wxScore * 0.5 + g.transitScore * 0.28 + g.tripScore * 0.22);

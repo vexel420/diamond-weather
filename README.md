@@ -21,13 +21,21 @@ A static site: no build step and no server. Open `index.html` through any web se
 | NHL schedule | NHL schedule service | The NHL does not allow requests from web pages, so `scripts/build-nhl.mjs` saves it to `data/nhl.json`. A GitHub Action refreshes it daily. |
 | Weather | Open-Meteo | Hourly forecast with feels-like temperature, up to 16 days out. Beyond that, what is typical for the week over the past three years. Indoor games skip the forecast to stay within Open-Meteo's free limits. |
 | Ticket prices | SeatGeek | Needs a free client ID, entered in Trip settings. Stored only in the browser. |
-| Transit notes, airline hubs | `js/data.js` | Written by hand for MLB, Triple-A, NHL, NBA and NFL venues, and for about 90 college venues with real transit (`VENUE_NOTES`, by ESPN venue id). Every other venue gets its nearest airports and a drive estimate. Edit this file to correct a route. |
+| Transit notes | `js/data.js` | Written by hand for MLB, Triple-A, NHL, NBA and NFL venues, and for about 90 college venues with real transit (`VENUE_NOTES`, by ESPN venue id). Every other venue gets its nearest airports and a drive estimate. Edit this file to correct a route. |
+| Flight schedules | US Department of Transportation (BTS on-time records) | `scripts/build-flights.py` reads the newest monthly file of every domestic flight the large US airlines flew and saves each airport's departures and arrivals to `data/flights/`. Refreshed weekly; the month is shown on the site. |
 | Home airport list | `data/airports.json` | About 3,270 airports with airline service worldwide, from OurAirports (public domain) plus small US airports added by hand. Rebuilt with `scripts/build-airports.py`. |
 
-## Flight estimates
+## Flights
 
-Trip labels (Day trip, Fly in that day, Go the day before) are estimates from great-circle distance, typical
-ground times and each airline's hub list. They are not built from airline schedules or seat availability.
+Trips are planned from real scheduled flights, never from distance guesses. For each game the site looks for
+nonstop flights, and one-stop flights on the same airline, from your home airport that land by your land-by time,
+then for flights home after the game. That decides the label: Day trip (there and back the same day), Fly in, home
+next day, or Go the day before. Every flight is listed with its number, times and on-time record.
+
+The schedules come from the Department of Transportation's on-time records, which are free and public but about two
+months old, and cover domestic flights by American, Delta, United, Southwest, Alaska, JetBlue, Frontier and Allegiant
+(regional flights count under the airline they fly for). Airports outside the US show "No schedule data". The site
+can't see seat loads.
 
 ## Publish with GitHub Pages
 

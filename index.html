@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=15">
+<link rel="stylesheet" href="css/styles.css?v=16">
 </head>
 <body>
 <header class="top">
@@ -172,13 +172,12 @@
       </div>
       <p class="hint" id="homeMsg" hidden></p>
     </div>
-    <label class="row"><span>Airline you fly on</span>
-      <select class="field" id="airlineIn"><option value="">Any airline</option></select>
-    </label>
-    <div class="two">
-      <label class="row"><span>Earliest I'll leave home</span><select class="field" id="earliestIn"></select></label>
-      <label class="row"><span>Last flight home leaves</span><select class="field" id="latestIn"></select></label>
-    </div>
+    <fieldset class="row">
+      <legend>Airlines you can fly standby on</legend>
+      <div class="airlines" id="airlineOpts"></div>
+      <p class="hint">Leave them all unticked to see every airline. Regional flights count under the airline they fly for.</p>
+    </fieldset>
+    <label class="row"><span>Earliest I'll leave home</span><select class="field" id="earliestIn"></select></label>
     <hr>
     <label class="row"><span>SeatGeek client ID, for live ticket prices</span>
       <input class="field" id="sgIn" placeholder="Paste your client ID" autocomplete="off" spellcheck="false">
@@ -191,6 +190,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=15"></script>
+<script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>
