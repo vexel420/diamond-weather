@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=18';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=19';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -250,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=18').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=19').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -667,7 +667,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=18').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=19').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   await Promise.all([zonesLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;

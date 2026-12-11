@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=18">
+<link rel="stylesheet" href="css/styles.css?v=19">
 </head>
 <body>
 <header class="top">
@@ -44,6 +44,7 @@
       <div class="tabs" role="tablist" aria-label="Level of play">
         <button type="button" role="tab" id="tab-pro" data-tab="pro">Professional</button>
         <button type="button" role="tab" id="tab-college" data-tab="college">College</button>
+        <button type="button" role="tab" id="tab-fav" data-tab="fav"><span aria-hidden="true">★</span> Favorites</button>
       </div>
       <div class="sports" id="sports" role="group" aria-label="Sports"></div>
       <div class="confs" id="confs" role="group" aria-label="Conferences" hidden></div>
@@ -150,6 +151,18 @@
   </div>
 </main>
 
+<dialog id="favDlg" aria-labelledby="favDlgTitle">
+  <form method="dialog" id="favForm">
+    <h2 id="favDlgTitle">Favorite leagues</h2>
+    <p class="hint">Every game in these shows on your Favorites tab. To follow one team, open any of its games and tap the star by its name.</p>
+    <fieldset class="row"><legend>Professional</legend><div class="airlines" id="favPro"></div></fieldset>
+    <fieldset class="row"><legend>College</legend><div class="airlines" id="favCollege"></div></fieldset>
+    <div class="dlg-foot">
+      <button class="btn ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn primary" value="save" id="favSave" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="tripDlg" aria-labelledby="tripDlgTitle">
   <form method="dialog" id="tripForm">
     <div class="dlg-head">
@@ -195,6 +208,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=18"></script>
+<script type="module" src="js/app.js?v=19"></script>
 </body>
 </html>

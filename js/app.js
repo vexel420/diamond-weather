@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=18';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=19';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=18';
+} from './core.js?v=19';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,15 +15,19 @@ const TABS = {
   college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']]
 };
 const ALL_SPORTS = [...TABS.pro, ...TABS.college].map(x => x[0]);
-const tabSports = () => TABS[prefs.tab].map(x => x[0]);
-const activeSports = () => prefs.sports.filter(s => tabSports().includes(s));
+const tabSports = () => prefs.tab === 'fav' ? favSports() : TABS[prefs.tab].map(x => x[0]);
+const activeSports = () => prefs.tab === 'fav' ? favSports() : prefs.sports.filter(s => tabSports().includes(s));
+// Favorites: whole leagues, and single teams (kept with their sport, since a school plays in several)
+const favSports = () => [...new Set([...prefs.favLeagues, ...prefs.favTeams.map(t => t.s)])].filter(s => ALL_SPORTS.includes(s));
+const isFavTeam = (sport, name) => !!name && prefs.favTeams.some(t => t.s === sport && t.n === name);
+const isFavGame = g => prefs.favLeagues.includes(g.sport) || isFavTeam(g.sport, g.home?.name) || isFavTeam(g.sport, g.away?.name);
 // The best-known conferences come first in the conference row
 const POWER = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'Big East'];
 
 // ───────── State ─────────
 const DEFAULTS = {
   sports: ALL_SPORTS, knownSports: ALL_SPORTS, tab: 'pro', confs: [], span: 3, sort: 'best',
-  minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false,
+  minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false, favLeagues: [], favTeams: [],
   home: '', airlines: [], stops: true, earliest: 360, cushion: 45, sgKey: '', adbKey: ''
 };
 let prefs = { ...DEFAULTS };
@@ -122,10 +126,11 @@ async function load() {
   const lists = await Promise.all(sources.map(x =>
     x.load(start, end).catch(e => { errors.push(x.label); console.error(e); return []; })));
   if (seq !== loadSeq) return;
-  games = lists.flat().filter(g => activeSports().includes(g.sport));
+  games = lists.flat().filter(g => activeSports().includes(g.sport) && (prefs.tab !== 'fav' || isFavGame(g)));
   if (!games.length) {
     if (sources.length && errors.length === sources.length) { state = 'error'; render(); return; }
-    const cands = await Promise.all(sources.map(x => x.next(end).catch(() => null)));
+    // a team's next game isn't known without loading its league day by day, so Favorites only suggests a longer range
+    const cands = prefs.tab === 'fav' && prefs.favTeams.length ? [] : await Promise.all(sources.map(x => x.next(end).catch(() => null)));
     if (seq !== loadSeq) return;
     nextDate = cands.filter(Boolean).sort()[0] || null;
     state = 'ready'; render(); return;
@@ -399,6 +404,7 @@ function cardHTML(g, rank, showDate) {
   const off = /postponed|cancel|suspended/i.test(g.status);
   const tags = [];
   if (rank === 1) tags.push('<span class="tag top">Top pick</span>');
+  if (prefs.tab !== 'fav' && isFavGame(g)) tags.push('<span class="tag star">★ Favorite</span>');
   tags.push(`<span class="tag">${SPORT_NAME[g.sport]}</span>`);
   if (g.label) tags.push(`<span class="tag">${esc(g.label)}</span>`);
   if (g.major) tags.push('<span class="tag">Major</span>');
@@ -423,6 +429,12 @@ function cardHTML(g, rank, showDate) {
             <a class="btn ghost" href="${esc(t.stubhub)}" target="_blank" rel="noopener">StubHub</a>
             ${t.team ? `<a class="btn ghost" href="${esc(t.team)}" target="_blank" rel="noopener">Team box office</a>` : ''}
             <button class="btn ghost save" data-do="save" aria-pressed="${isSaved}" type="button">${isSaved ? 'Saved venue' : 'Save venue'}</button>
+          </div>
+        </div>
+        <div class="block"><h4>Favorites</h4>
+          <div class="acts stars">
+            ${[g.away, g.home].filter(t => t?.name).map(t => { const on = isFavTeam(g.sport, t.name); return `<button class="btn ghost" data-do="fav-team" data-team="${esc(t.name)}" data-short="${esc(t.short)}" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>${esc(t.short)}</button>`; }).join('')}
+            ${(on => `<button class="btn ghost" data-do="fav-league" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>All ${esc(SPORT_NAME[g.sport])}</button>`)(prefs.favLeagues.includes(g.sport))}
           </div>
         </div>
       </div>
@@ -468,6 +480,11 @@ function render() {
     list.innerHTML = `<div class="empty"><h3>The schedule didn't load</h3><p>The schedule service didn't answer. Check your connection and try again.</p><div class="acts"><button class="btn primary" data-do="reload" type="button">Try again</button></div></div>`;
     return;
   }
+  if (prefs.tab === 'fav' && !activeSports().length) {
+    count.textContent = '';
+    list.innerHTML = `<div class="empty"><h3>No favorites yet</h3><p>Add whole leagues here, or open any game and tap the star by a team's name to follow just that team.</p><div class="acts"><button class="btn primary" data-do="fav-leagues" type="button">Add leagues</button></div></div>`;
+    return;
+  }
   if (!activeSports().length) {
     count.textContent = '';
     list.innerHTML = `<div class="empty"><h3>Pick a sport</h3><p>Tap All, or turn on any sport above, to see what's on.</p></div>`;
@@ -476,7 +493,8 @@ function render() {
   if (!games.length) {
     count.textContent = '';
     list.innerHTML = `<div class="empty"><h3>No games ${prefs.span === 1 ? 'on' : 'from'} ${esc(range)}</h3>
-      <p>${nextDate ? `The next games in the sports you picked are on ${esc(niceDate(nextDate))}.` : 'Nothing is on the calendar for these dates in the sports you picked.'}</p>
+      <p>${nextDate ? `The next games in ${prefs.tab === 'fav' ? 'your favorites' : 'the sports you picked'} are on ${esc(niceDate(nextDate))}.` : prefs.tab === 'fav' ? 'None of your favorites play on these dates.' : 'Nothing is on the calendar for these dates in the sports you picked.'}</p>
+      ${!nextDate && prefs.tab === 'fav' && prefs.span < 7 ? `<div class="acts"><button class="btn primary" data-do="span7" type="button">Look at 7 days</button></div>` : ''}
       ${nextDate ? `<div class="acts"><button class="btn primary" data-do="jump" data-date="${nextDate}" type="button">Go to ${esc(niceDate(nextDate, { month: 'long', day: 'numeric' }))}</button></div>` : ''}</div>`;
     return;
   }
@@ -528,9 +546,15 @@ function syncControls() {
   $('dateIn').value = anchor;
   const press = (id, attr, val) => document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(val))));
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === prefs.tab)));
+  if (prefs.tab === 'fav') {
+    $('sports').innerHTML = prefs.favLeagues.map(s => `<button type="button" class="fav" data-unfav-league="${s}" aria-label="Stop following ${esc(SPORT_NAME[s])}">${esc(SPORT_NAME[s])}<span class="x" aria-hidden="true">×</span></button>`).join('')
+      + prefs.favTeams.map((t, i) => `<button type="button" class="fav" data-unfav-team="${i}" aria-label="Stop following ${esc(t.n)}">${esc(t.short || t.n)}<span class="muted">&nbsp;${esc(SPORT_NAME[t.s] || '')}</span><span class="x" aria-hidden="true">×</span></button>`).join('')
+      + `<button type="button" class="add" data-do="fav-leagues">+ Add leagues</button>`;
+  } else {
   const allOn = tabSports().every(x => prefs.sports.includes(x));
   $('sports').innerHTML = `<button type="button" data-sport="all" aria-pressed="${allOn}" title="Turn every sport on this tab on, or all off">All</button>`
     + TABS[prefs.tab].map(([k, name]) => `<button type="button" data-sport="${k}" aria-pressed="${prefs.sports.includes(k)}">${esc(name)}</button>`).join('');
+  }
   confRow();
   press('spanSeg', 'span', prefs.span); press('basisSeg', 'b', prefs.tempBasis);
   document.querySelectorAll('#transitOpts input').forEach(i => { i.checked = prefs.transitOk.includes(+i.dataset.level); });
@@ -561,6 +585,21 @@ const fmtMin = m => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}
 const PAGE = 40;
 let listLimit = PAGE;
 function setAnchor(s) { if (s) { anchor = s; open.clear(); listLimit = PAGE; load(); } }
+// On the Favorites tab an unstarred game leaves the list; elsewhere only its star changes
+function favChanged() { store(); if (prefs.tab === 'fav') { games = games.filter(isFavGame); refilter(); } else render(); }
+function openFavs() {
+  const box = (s, name) => `<label class="check"><input type="checkbox" value="${s}"${prefs.favLeagues.includes(s) ? ' checked' : ''}><span>${esc(name)}</span></label>`;
+  $('favPro').innerHTML = TABS.pro.map(([s, n]) => box(s, n)).join('');
+  $('favCollege').innerHTML = TABS.college.map(([s, n]) => box(s, n)).join('');
+  $('favDlg').showModal();
+}
+$('favForm').onsubmit = e => {
+  if (e.submitter?.value !== 'save') return;
+  prefs.favLeagues = [...document.querySelectorAll('#favDlg input:checked')].map(i => i.value);
+  store();
+  if (prefs.tab !== 'fav') { prefs.tab = 'fav'; store(); }
+  setAnchor(anchor);
+};
 function refilter() { store(); listLimit = PAGE; pairs = findPairs(games.filter(passes)); render(); }
 function replan() { store(); rescore(); render(); }
 
@@ -603,6 +642,9 @@ $('confs').onclick = e => {
 };
 $('sports').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.do === 'fav-leagues') { openFavs(); return; }
+  if (b.dataset.unfavLeague) { prefs.favLeagues = prefs.favLeagues.filter(x => x !== b.dataset.unfavLeague); store(); setAnchor(anchor); return; }
+  if (b.dataset.unfavTeam) { prefs.favTeams = prefs.favTeams.filter((_, i) => i !== +b.dataset.unfavTeam); store(); setAnchor(anchor); return; }
   const s = b.dataset.sport, all = tabSports();
   if (s === 'all') prefs.sports = all.every(x => prefs.sports.includes(x)) ? prefs.sports.filter(x => !all.includes(x)) : [...new Set([...prefs.sports, ...all])];
   else prefs.sports = prefs.sports.includes(s) ? prefs.sports.filter(x => x !== s) : [...prefs.sports, s];
@@ -634,6 +676,17 @@ function act(el) {
     case 'save': if (g) { saved.has(g.venueKey) ? saved.delete(g.venueKey) : saved.add(g.venueKey); refilter(); } break;
     case 'stops': prefs.stops = true; replan(); break;
     case 'settings': openSettings(); break;
+    case 'fav-leagues': openFavs(); break;
+    case 'span7': prefs.span = 7; store(); setAnchor(anchor); break;
+    case 'fav-team': if (g) {
+      const n = el.dataset.team;
+      prefs.favTeams = isFavTeam(g.sport, n) ? prefs.favTeams.filter(t => !(t.s === g.sport && t.n === n)) : [...prefs.favTeams, { s: g.sport, n, short: el.dataset.short }];
+      favChanged();
+    } break;
+    case 'fav-league': if (g) {
+      prefs.favLeagues = prefs.favLeagues.includes(g.sport) ? prefs.favLeagues.filter(x => x !== g.sport) : [...prefs.favLeagues, g.sport];
+      favChanged();
+    } break;
     case 'live': if (g && !liveState.get(g.id)?.busy) {
       liveState.set(g.id, { busy: true, n: 0 }); render();
       checkLive(g, prefs, n => { liveState.set(g.id, { busy: true, n }); render(); })
@@ -670,7 +723,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=18')
+  airportLoad ||= fetch('data/airports.json?v=19')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
