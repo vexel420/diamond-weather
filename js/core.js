@@ -1,27 +1,60 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=17';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=18';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
 export function todayStr() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+const addMemo = new Map();
 export function addDays(s, n) {
-  const [y, m, d] = s.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  if (!n) return s;
+  const k = s + n;
+  let v = addMemo.get(k);
+  if (v === undefined) {
+    const [y, m, d] = s.split('-').map(Number);
+    if (addMemo.size > 50000) addMemo.clear();
+    addMemo.set(k, v = new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10));
+  }
+  return v;
 }
+// Building a time-zone formatter is slow, and trip planning converts times many thousands of times,
+// so each formatter is made once and each answer is remembered.
+const formatters = new Map();
+const formatter = (kind, tz) => {
+  const k = kind + tz;
+  let f = formatters.get(k);
+  if (!f) formatters.set(k, f = kind === 'd'
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
+    : new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+  return f;
+};
+const memo = (map, k, make) => { let v = map.get(k); if (v === undefined) { if (map.size > 200000) map.clear(); map.set(k, v = make()); } return v; };
+const dayMemo = new Map(), zonedMemo = new Map();
 export function dateInZone(ms, tz) {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
-  return p.slice(0, 10);
+  return memo(dayMemo, Math.floor(ms / 60000) + tz, () => formatter('d', tz).format(new Date(ms)).slice(0, 10));
 }
 function zoneOffsetMs(ms, tz) {
-  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  const p = {};
+  for (const x of formatter('t', tz).formatToParts(new Date(ms))) p[x.type] = x.value;
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
 }
-// The instant at which a wall clock in `tz` reads dateStr hh:mm
+// The instant at which a wall clock in `tz` reads dateStr hh:mm.
+// On days without a clock change (all but two a year) that is midnight plus the minutes, which is quick.
+const dayStarts = new Map();
 export function zonedTime(dateStr, minutes, tz) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const guess = Date.UTC(y, m - 1, d, 0, minutes);
-  return guess - zoneOffsetMs(guess - zoneOffsetMs(guess, tz), tz);
+  let ds = dayStarts.get(dateStr + tz);
+  if (ds === undefined) {
+    const a = slowZoned(dateStr, 0, tz), b = slowZoned(dateStr, 1439, tz);
+    if (dayStarts.size > 50000) dayStarts.clear();
+    dayStarts.set(dateStr + tz, ds = b - a === 1439 * 60000 ? a : null);
+  }
+  return ds === null ? slowZoned(dateStr, minutes, tz) : ds + minutes * 60000;
+}
+function slowZoned(dateStr, minutes, tz) {
+  return memo(zonedMemo, `${dateStr}|${minutes}|${tz}`, () => {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const guess = Date.UTC(y, m - 1, d, 0, minutes);
+    return guess - zoneOffsetMs(guess - zoneOffsetMs(guess, tz), tz);
+  });
 }
 export function clock(ms, tz, withZone) {
   return new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', ...(withZone ? { timeZoneName: 'short' } : {}) });
@@ -217,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=17').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=18').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -634,14 +667,15 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=17').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=18').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   await Promise.all([zonesLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
 }
 export const scheduleMonth = home => ready(home)?.m || null;
 const tzOf = code => AIRPORTS[code]?.[3] || zones[code] || null;
-const dowBit = day => { const [y, m, d] = day.split('-').map(Number); return 1 << ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7); };
+const dowMemo = new Map();
+const dowBit = day => { let v = dowMemo.get(day); if (v === undefined) { const [y, m, d] = day.split('-').map(Number); dowMemo.set(day, v = 1 << ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); } return v; };
 const runs = (r, day) => (r[6] & dowBit(day)) !== 0;
 const leg = (r, from, to, day) => ({ air: r[0], num: r[1], from, to, op: r[8] || '', ontime: r[7],
   dep: zonedTime(day, r[3], tzOf(from)), arr: zonedTime(addDays(day, r[5]), r[4], tzOf(to)) });
@@ -659,9 +693,19 @@ function tidy(list) {
   return out;
 }
 // Flights from `from` to `to` leaving on `day`: nonstop, and one stop on the same airline
-function search(from, to, day, notBefore, deadline, ok, stops) {
+const searches = new Map();
+function search(from, to, day, notBefore, deadline, ok, stops, who) {
   const F = ready(from), T = ready(to);
   if (!F || !T) return null;
+  const key = `${from}|${to}|${day}|${notBefore}|${deadline}|${stops}|${who}`;
+  const hit = searches.get(key);
+  if (hit) return hit;
+  if (searches.size > 20000) searches.clear();
+  const res = searchNow(F, T, from, to, day, notBefore, deadline, ok, stops);
+  searches.set(key, res);
+  return res;
+}
+function searchNow(F, T, from, to, day, notBefore, deadline, ok, stops) {
   const out = [];
   for (const r of F.dBy.get(to) || []) {
     if (!ok(r[0]) || !runs(r, day)) continue;
@@ -740,7 +784,7 @@ export function planTrip(g, prefs) {
       } catch (e) { if (!e.missing) throw e; }
     }
     if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) { opts.push({ kind: 'nodata', airport: A, rank: 0 }); continue; }
-    const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops), homeTz);
+    const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops, (prefs.airlines || []).join()), homeTz);
     opts.push({ ...t, month: ready(H).m });
   }
   opts.sort((x, y) => y.rank - x.rank);
@@ -897,10 +941,12 @@ export function scoreGame(g, prefs) {
 // ───────── Two games, one trip ─────────
 export function findPairs(list) {
   const pairs = [];
-  const ok = list.filter(g => g.lat != null && !g.tbd && !g.title && !/postponed|cancel|final|completed/i.test(g.status));
-  for (let i = 0; i < ok.length; i++) for (let j = 0; j < ok.length; j++) {
+  const ok = list.filter(g => g.lat != null && !g.tbd && !g.title && !/postponed|cancel|final|completed/i.test(g.status))
+    .sort((x, y) => x.start - y.start);
+  for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) {
     const a = ok[i], b = ok[j];
-    if (i === j || a.start >= b.start) continue;
+    if (b.start - a.start > 30 * 3600000) break;   // sorted by start: nothing later can pair with a
+    if (a.start >= b.start) continue;
     const gap = (b.start - (a.start + a.hours * 3600000)) / 3600000;
     if (gap < 1.25 || b.start - a.start > 30 * 3600000) continue;
     const d = miles(a.lat, a.lon, b.lat, b.lon);

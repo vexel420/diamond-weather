@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=17';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=18';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=17';
+} from './core.js?v=18';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -139,13 +139,26 @@ async function load() {
       .then(() => attachPrices(games, start, end, prefs.sgKey)).then(r => { priceInfo = r; }).catch(() => { priceInfo = { ok: false, reason: 'failed' }; })
       .then(() => { if (seq === loadSeq) render(); }),
     attachFlights(games, prefs).catch(e => console.warn('Flight schedules unavailable', e))
-      .then(() => { if (seq === loadSeq) { flightsDone = true; rescore(); render(); } })
+      .then(() => seq === loadSeq && rescoreGently()).then(done => { if (done && seq === loadSeq) { flightsDone = true; render(); } })
   ]);
   if (seq !== loadSeq) return;
   weatherDone = true;
   rescore(); render();
 }
 function rescore() { games.forEach(g => scoreGame(g, prefs)); pairs = findPairs(games.filter(passes)); }
+// The same, a few games at a time, so taps and typing still go through while flights are planned
+let planSeq = 0;
+async function rescoreGently() {
+  const mine = ++planSeq, list = games;
+  for (let i = 0; i < list.length; i += 10) {
+    if (mine !== planSeq || list !== games) return false;
+    for (const g of list.slice(i, i + 10)) scoreGame(g, prefs);
+    await new Promise(r => setTimeout(r));
+  }
+  if (mine !== planSeq || list !== games) return false;
+  rescore();   // every search is remembered now, so this last full pass is quick and uses the latest weather too
+  return true;
+}
 
 // ───────── Filters ─────────
 const hasPrices = () => games.some(g => g.price != null);
@@ -601,7 +614,8 @@ $('basisSeg').onclick = e => { const b = e.target.closest('button'); if (b) { pr
 $('transitOpts').onchange = () => { prefs.transitOk = [...document.querySelectorAll('#transitOpts input:checked')].map(i => +i.dataset.level); refilter(); };
 $('tripSeg').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { prefs.trip = b.dataset.trip; refilter(); } };
 ['minTemp', 'maxTemp', 'maxRain', 'maxPrice'].forEach(id => { $(id).oninput = e => { prefs[id] = +e.target.value; refilter(); }; });
-$('q').oninput = e => { query = e.target.value.trim(); refilter(); };
+let typing = 0;
+$('q').oninput = e => { clearTimeout(typing); typing = setTimeout(() => { query = e.target.value.trim(); refilter(); }, 180); };
 $('savedOnly').onchange = e => { prefs.savedOnly = e.target.checked; refilter(); };
 $('coverPass').onchange = e => { prefs.coverPass = e.target.checked; refilter(); };
 $('stops').onchange = e => { prefs.stops = e.target.checked; replan(); };
@@ -656,7 +670,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=17')
+  airportLoad ||= fetch('data/airports.json?v=18')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
@@ -750,7 +764,7 @@ $('tripForm').addEventListener('submit', e => {
   }
   store();
   if (keyChanged) load();
-  else { rescore(); render(); attachFlights(games, prefs).then(() => { flightsDone = true; rescore(); render(); }); }
+  else { rescore(); render(); attachFlights(games, prefs).then(rescoreGently).then(done => { if (done) { flightsDone = true; render(); } }); }
 });
 
 const jump = new URLSearchParams(location.search).get('date');
