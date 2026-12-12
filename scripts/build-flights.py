@@ -11,9 +11,13 @@ operating in the last week of the month:
    days of week (bit 0 = Monday ... bit 6 = Sunday), percent on time, operating airline if different]
 Times are minutes after midnight, local to each airport.
 
+It also saves data/flights/intl.json: every international route the same airlines (and the regional airlines flying
+for them) flew in the newest month of the DOT's T-100 International Segment records, with the number of flights. Those
+records have no times, so the site shows these routes as real options to check, not as timed itineraries.
+
 Usage: python3 build-flights.py [YYYY_M]   (default: the newest month published)
 """
-import csv, io, json, os, sys, urllib.request, zipfile, datetime, collections
+import csv, io, json, os, re, sys, urllib.parse, urllib.request, http.cookiejar, zipfile, datetime, collections
 
 BASE = 'https://transtats.bts.gov/PREZIP/On_Time_Marketing_Carrier_On_Time_Performance_Beginning_January_2018_{}.zip'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'flights')
@@ -34,6 +38,47 @@ def newest_month():
         except Exception:
             pass
     raise SystemExit('No recent month found on the BTS site')
+
+
+# Airlines the site plans on, and the regional airlines that fly for them (T-100 lists the airline flying the plane)
+CARRIERS = {'AA', 'DL', 'UA', 'WN', 'AS', 'B6', 'F9', 'G4', 'HA', 'SY', 'NK',
+            'OO', 'YX', '9E', 'MQ', 'OH', 'PT', 'C5', 'G7', 'ZW', 'QX', 'YV', 'EV', 'CP'}
+T100 = 'https://www.transtats.bts.gov/DL_SelectFields.aspx?gnoyr_VQ=FJE&QO_fu146_anzr=Nv4%20Pn44vr45'
+
+
+def international_routes():
+    """The newest month of T-100 International Segment (all carriers): [origin, destination, airline, flights]."""
+    jar = http.cookiejar.CookieJar()
+    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    for year in (datetime.date.today().year, datetime.date.today().year - 1):
+        page = web.open(T100, timeout=120).read().decode('utf-8', 'ignore')
+        field = lambda n: re.search(r'id="' + n + r'" value="([^"]*)"', page).group(1)
+        form = {'__VIEWSTATE': field('__VIEWSTATE'), '__VIEWSTATEGENERATOR': field('__VIEWSTATEGENERATOR'),
+                '__EVENTVALIDATION': field('__EVENTVALIDATION'), 'cboGeography': 'All', 'cboYear': str(year),
+                'cboPeriod': 'All', 'btnDownload': 'Download', 'chkDownloadZip': 'on'}
+        for f in ('DEPARTURES_PERFORMED', 'CARRIER', 'ORIGIN', 'ORIGIN_COUNTRY', 'DEST', 'DEST_COUNTRY', 'MONTH', 'CLASS'):
+            form[f] = 'on'
+        req = urllib.request.Request(T100, data=urllib.parse.urlencode(form).encode(), headers={'Referer': T100})
+        blob = web.open(req, timeout=600).read()
+        try:
+            z = zipfile.ZipFile(io.BytesIO(blob))
+        except zipfile.BadZipFile:
+            continue
+        name = next(n for n in z.namelist() if n.startswith('T_T100'))
+        rows = list(csv.DictReader(io.TextIOWrapper(z.open(name), encoding='utf-8')))
+        if not rows:
+            continue
+        month = max(int(r['MONTH']) for r in rows)
+        flights = collections.Counter()
+        for r in rows:
+            if int(r['MONTH']) != month or r['CLASS'] != 'F' or r['CARRIER'] not in CARRIERS:
+                continue
+            if 'US' not in (r['ORIGIN_COUNTRY'], r['DEST_COUNTRY']):
+                continue
+            flights[(r['ORIGIN'], r['DEST'], r['CARRIER'])] += float(r['DEPARTURES_PERFORMED'] or 0)
+        routes = sorted([o, d, c, round(n)] for (o, d, c), n in flights.items() if n >= 1)
+        return f'{year}-{month:02d}', routes
+    return None, []
 
 
 def minutes(hhmm):
@@ -112,6 +157,20 @@ def main():
         json.dump({'m': month, 'airports': sorted(by_airport),
                    'airlines': sorted({k[0] for k in flights})}, out, separators=(',', ':'))
     print(f'{kept} flights at {len(by_airport)} airports written for {month}')
+    try:
+        m2, routes = international_routes()
+        # T-100 names the airline flying the plane; add the airlines that sell it, from the same airport's US flights
+        for r in routes:
+            us_end = r[0] if r[0] in by_airport else r[1]
+            rows = by_airport.get(us_end, {'d': [], 'a': []})
+            sold = sorted({x[0] for x in rows['d'] + rows['a'] if (x[8] if len(x) > 8 else x[0]) == r[2]})
+            r.append(sold or [r[2]])
+        if routes:
+            with open(os.path.join(OUT, 'intl.json'), 'w') as out:
+                json.dump({'m': m2, 's': routes}, out, separators=(',', ':'))
+            print(f'{len(routes)} international routes written for {m2}')
+    except Exception as e:  # keep the US schedules even when the international download fails
+        print('International routes not updated:', e)
 
 
 if __name__ == '__main__':

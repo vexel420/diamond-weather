@@ -36,7 +36,7 @@ const CITY_FIX = { 'Toyota Stadium': ['Frisco', 'TX'], 'Niagara University': ['L
 const CA_PROVINCE_CODES = new Set(['ON', 'QC', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'PE', 'YT', 'NT', 'NU']);
 // Busy airports with many flights: offered as a second option when the nearest airport is small
 const HUBS = new Set(('ATL BOS BWI CLT DCA DEN DFW DAL DTW EWR FLL HOU IAD IAH JFK LAS LAX LGA MCO MDW MIA MSP ORD PDX PHL PHX SAN SEA SFO SLC STL BNA AUS OAK SMF '
-  + 'MSY SAT MCI CLE PIT IND CMH CVG RDU MKE TPA MEM SDF JAX ABQ OMA TUL BUF SJC BUR ONT SNA RSW PBI RIC ORF YYZ YUL YVR YYC LHR LGW MAD BCN FRA MUC BER CDG DUB MEX GRU SYD').split(' '));
+  + 'MSY SAT MCI CLE PIT IND CMH CVG RDU MKE TPA MEM SDF JAX ABQ OMA TUL BUF SJC BUR ONT SNA RSW DJT RIC ORF YYZ YUL YVR YYC LHR LGW MAD BCN FRA MUC BER CDG DUB MEX GRU SYD').split(' '));
 
 // Short, familiar conference names
 const CONF_SHORT = {

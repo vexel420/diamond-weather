@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=19';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=20';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -250,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=19').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=20').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -415,6 +415,129 @@ export async function nextEventDate(sport, after) {
   const db = await eventTable();
   const e = db.events.find(x => x.k === sport && dateInZone(new Date(x.s).getTime(), x.tz || ET) > after);
   return e ? dateInZone(new Date(e.s).getTime(), e.tz || ET) : null;
+}
+
+// ───────── Rocket launches, saved daily by scripts/build-launches.mjs from Launch Library 2 ─────────
+let launchDb = null;
+async function launchTable() {
+  if (!launchDb) {
+    launchDb = await getJSON('data/launches.json');
+    for (const [code, a] of Object.entries(launchDb.airports || {})) AIRPORTS[code] ||= a;
+  }
+  return launchDb;
+}
+const LAUNCH_STATUS = { Go: 'Go for launch', TBC: 'Time to be confirmed', TBD: 'Date not final', Hold: 'On hold', 'In Flight': 'In flight' };
+function launchInfo(L) {
+  const routes = L.ap.filter(([c]) => AIRPORTS[c]).map(([c, mi]) => ({
+    a: c, mins: driveMin(mi),
+    how: `About ${mi} miles from ${AIRPORTS[c][0]} to ${L.site ? `the ${L.site} viewing spots` : 'the launch site'}. There's no transit that gets close, so plan on a rental car or a rideshare, and allow extra time: roads fill up before a launch.`
+  }));
+  return routes.length ? { city: L.site, drive: true, level: 1, routes } : null;
+}
+export async function loadLaunches(start, end) {
+  const db = await launchTable();
+  const out = [];
+  for (const L of db.launches) {
+    const t = new Date(L.s).getTime(), date = dateInZone(t, L.tz);
+    if (date < start || date > end) continue;
+    const ws = L.ws ? new Date(L.ws).getTime() : t, we = L.we ? new Date(L.we).getTime() : t;
+    out.push({
+      id: `l${L.id}`, sport: 'launch', start: t, date, tbd: !L.timed || L.st === 'TBD', allDay: false,
+      status: LAUNCH_STATUS[L.st] || L.stn || '', label: L.r, title: L.n, major: /starship|artemis|crew|new glenn|falcon heavy|vulcan|sls/i.test(`${L.r} ${L.n}`),
+      away: null, home: null, venue: L.loc, venueKey: `l${L.loc}`, city: '', tz: L.tz,
+      lat: L.lat, lon: L.lon, info: launchInfo(L), indoor: false, roof: '', hours: 1, note: '', affiliate: '', teamLink: null, price: null,
+      launch: { provider: L.p, pad: L.pad, window: [ws, we], prob: L.prob, concerns: L.wc, view: L.view, orbit: L.orbit, desc: L.desc, map: L.map, timed: L.timed, prec: L.prec }
+    });
+  }
+  return out;
+}
+export async function nextLaunchDate(after) {
+  const db = await launchTable();
+  const L = db.launches.find(x => dateInZone(new Date(x.s).getTime(), x.tz) > after);
+  return L ? dateInZone(new Date(L.s).getTime(), L.tz) : null;
+}
+export const launchUpdated = () => launchDb?.updated || null;
+
+// ───────── Broadway, theater and stand-up comedy, from SeatGeek with the user's own client ID ─────────
+// Each kind is a SeatGeek category, found by name so a renamed or renumbered category still matches.
+const SG = 'https://api.seatgeek.com/2';
+const SHOW_KIND = { broadway: /broadway/i, theater: /^theat(er|re)$/i, comedy: /comedy/i };
+const PLACE = { broadway: 'theater', theater: 'theater', comedy: 'venue' };
+let sgTax = null;
+async function showCategories(key) {
+  sgTax ||= getJSON(`${SG}/taxonomies?client_id=${encodeURIComponent(key)}&per_page=500`, 15000).then(d => d.taxonomies || [])
+    .catch(e => { sgTax = null; throw e; });
+  const list = await sgTax;
+  const out = {};
+  for (const [k, re] of Object.entries(SHOW_KIND)) out[k] = list.filter(t => re.test(t.name.replace(/_/g, ' ')) || re.test(t.name));
+  // theater covers its child categories too, except Broadway, which has its own button
+  const top = out.theater.map(t => t.id);
+  out.theater = [...out.theater, ...list.filter(t => top.includes(t.parent_id) && !SHOW_KIND.broadway.test(t.name))];
+  return out;
+}
+// Theater-district shows near an arena with transit notes borrow those notes, with the distance said plainly
+function nearbyNotes(lat, lon) {
+  let best = null;
+  for (const v of Object.values(NHL_ARENAS)) {
+    if (v.lat == null || !v.routes?.length) continue;
+    const d = miles(lat, lon, v.lat, v.lon);
+    if (d < 1.5 && (!best || d < best.d)) best = { v, d };
+  }
+  return best;
+}
+const showCache = new Map();
+export async function loadShows(kind, start, end, key) {
+  if (!key) { const e = new Error('SeatGeek client ID needed'); e.nokey = true; throw e; }
+  const cats = (await showCategories(key))[kind];
+  if (!cats?.length) return [];
+  const ck = `${kind}|${start}|${end}|${key}`;
+  if (!showCache.has(ck)) showCache.set(ck, (async () => {
+    const ids = cats.map(t => t.id).join(',');
+    const events = [];
+    for (let page = 1; page <= 2; page++) {
+      const d = await getJSON(`${SG}/events?client_id=${encodeURIComponent(key)}&taxonomies.id=${ids}&datetime_local.gte=${start}T00:00:00&datetime_local.lte=${end}T23:59:59`
+        + `&sort=score.desc&per_page=200&page=${page}`, 20000);
+      events.push(...(d.events || []));
+      if (!d.events || d.events.length < 200) break;
+    }
+    return events;
+  })().catch(e => { showCache.delete(ck); throw e; }));
+  const events = await showCache.get(ck);
+  airportRows ||= await getJSON('data/airports.json?v=20').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  const out = [];
+  for (const e of events) {
+    const v = e.venue || {}, loc = v.location;
+    if (!loc || loc.lat == null || !e.datetime_utc || !v.timezone) continue;
+    const isBway = (e.taxonomies || []).some(t => SHOW_KIND.broadway.test(t.name)) || /broadway/i.test(e.type || '');
+    if (kind === 'theater' && isBway) continue;      // it shows under Broadway instead
+    const t = new Date(e.datetime_utc + 'Z').getTime();
+    const date = dateInZone(t, v.timezone);
+    if (date < start || date > end) continue;
+    let info = null;
+    const near = nearbyNotes(loc.lat, loc.lon);
+    if (near) {
+      // about 20 minutes' walk a mile from the arena, or a short subway or taxi ride
+      const mi = Math.max(0.5, Math.round(near.d * 2) / 2), walk = Math.max(5, Math.round(near.d * 20 / 5) * 5);
+      const away = near.d < 0.3 ? 'a block away' : `about ${mi} mile${mi === 1 || mi === 0.5 ? '' : 's'} away, a ${walk}-minute walk`;
+      info = { city: v.city, level: near.d < 0.3 ? near.v.level : Math.min(near.v.level, 3), routes: near.v.routes.map(r => ({ ...r, mins: r.mins + (near.d < 0.3 ? 0 : walk),
+        how: `${r.how} Those directions go to ${near.v.name}; the ${PLACE[kind]} is ${away}.` })) };
+    } else {
+      const ap = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
+      for (const [a] of ap) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
+      info = driveInfo(ap.map(([a, mi]) => [a[0], Math.round(mi)]), v.city);
+    }
+    const city = [v.city, v.state].filter(Boolean).join(', ');
+    const p = e.stats?.lowest_price;
+    out.push({
+      id: `s${e.id}`, sport: kind, start: t, date, tbd: !!(e.time_tbd || e.datetime_tbd), allDay: false,
+      status: '', label: kind === 'broadway' && v.city !== 'New York' ? 'Touring' : '',
+      title: e.short_title || e.title, major: (e.score || 0) >= 0.7,
+      away: null, home: null, venue: v.name || 'Venue not listed', venueKey: `s${v.id}`, city, tz: v.timezone,
+      lat: loc.lat, lon: loc.lon, info, indoor: true, roof: '', hours: 2.5, note: '', affiliate: '', teamLink: null,
+      price: p != null ? Math.round(p) : null, priceSrc: 'SeatGeek', sgUrl: e.url || null, show: { score: e.score || 0, performers: (e.performers || []).map(x => x.name).slice(0, 3) }
+    });
+  }
+  return out;
 }
 
 // The first day after `after` with games, from ESPN's season calendar
@@ -667,12 +790,58 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=19').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=20').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
-  await Promise.all([zonesLoaded, ...[...codes].map(fileFor)]);
+  intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
+    intl = { m: d.m, from: new Map(), to: new Map() };
+    for (const [o, dst, op, n, sold] of d.s) {
+      const row = { o, d: dst, op, n, sold };
+      if (!intl.from.has(o)) intl.from.set(o, []); intl.from.get(o).push(row);
+      if (!intl.to.has(dst)) intl.to.set(dst, []); intl.to.get(dst).push(row);
+    }
+  }).catch(() => {});
+  await Promise.all([zonesLoaded, intlLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
 }
 export const scheduleMonth = home => ready(home)?.m || null;
+// International routes from the DOT's T-100 records: which airlines fly each route and how many flights a month.
+// They carry no times, so a trip abroad lists real routes to check rather than timed flights.
+let intl = null, intlLoaded = null;
+// flights a day across schedule rows, counting the days of the week each one runs
+const perDay = rows => Math.round(rows.reduce((n, x) => { let b = x[6], c = 0; while (b) { c += b & 1; b >>= 1; } return n + c; }, 0) / 7);
+function intlRoutes(H, A, ok) {
+  if (!intl) return null;
+  const HF = ready(H);
+  const pick = row => row.sold.filter(ok);
+  const out = [], back = [];
+  // nonstop either way
+  for (const r of intl.from.get(H) || []) if (r.d === A && pick(r).length) out.push({ legs: [r], air: pick(r) });
+  for (const r of intl.to.get(H) || []) if (r.o === A && pick(r).length) back.push({ legs: [r], air: pick(r) });
+  // one stop: a US flight to a gateway on an airline that also sells the gateway's flight abroad
+  if (HF) {
+    for (const r of intl.to.get(A) || []) {
+      if (r.o === H) continue;
+      const air = pick(r).filter(c => (HF.dBy.get(r.o) || []).some(x => x[0] === c));
+      if (air.length) out.push({ via: r.o, legs: [r], air, daily: perDay((HF.dBy.get(r.o) || []).filter(x => air.includes(x[0]))) });
+    }
+    for (const r of intl.from.get(A) || []) {
+      if (r.d === H) continue;
+      const air = pick(r).filter(c => (HF.aBy.get(r.d) || []).some(x => x[0] === c));
+      if (air.length) back.push({ via: r.d, legs: [r], air, daily: perDay((HF.aBy.get(r.d) || []).filter(x => air.includes(x[0]))) });
+    }
+  }
+  // one entry per gateway: different regional airlines on the same route add up
+  const merge = list => [...list.reduce((m, r) => {
+    const k = r.via || '', e = m.get(k);
+    if (!e) m.set(k, { ...r, legs: [...r.legs], air: [...r.air], n: r.legs[0].n });
+    else { e.legs.push(...r.legs); e.n += r.legs[0].n; e.air = [...new Set([...e.air, ...r.air])]; if (r.via) e.daily = perDay((HF[out.includes(r) ? 'dBy' : 'aBy'].get(k) || []).filter(x => e.air.includes(x[0]))); }
+    return m;
+  }, new Map()).values()];
+  // nonstops first, then the gateways that are easiest both ways (the less frequent of the two flights)
+  const ease = r => r.via ? Math.min(r.daily, r.n / 30) : r.n;
+  const order = (x, y) => (x.via ? 1 : 0) - (y.via ? 1 : 0) || ease(y) - ease(x);
+  return { out: merge(out).sort(order), back: merge(back).sort(order), m: intl.m };
+}
 const tzOf = code => AIRPORTS[code]?.[3] || zones[code] || null;
 const dowMemo = new Map();
 const dowBit = day => { let v = dowMemo.get(day); if (v === undefined) { const [y, m, d] = day.split('-').map(Number); dowMemo.set(day, v = 1 << ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); } return v; };
@@ -783,7 +952,13 @@ export function planTrip(g, prefs) {
         continue;
       } catch (e) { if (!e.missing) throw e; }
     }
-    if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) { opts.push({ kind: 'nodata', airport: A, rank: 0 }); continue; }
+    if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) {
+      const r = ready(H) ? intlRoutes(H, A, ok) : null;
+      if (r && (r.out.length || r.back.length)) opts.push({ kind: 'routes', airport: A, out: r.out.slice(0, 6), back: r.back.slice(0, 6), month: r.m,
+        rank: (r.out.some(x => !x.via) ? 1.8 : 1.5) + Math.min(r.out.length, 9) / 100 });
+      else opts.push({ kind: 'nodata', airport: A, rank: 0 });
+      continue;
+    }
     const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops, (prefs.airlines || []).join()), homeTz);
     opts.push({ ...t, month: ready(H).m });
   }
@@ -924,8 +1099,8 @@ export async function checkLive(g, prefs, onStep) {
   throw Object.assign(new Error('too many'), { why: 'down' });
 }
 export const liveChecked = id => liveDone.get(id) || null;
-export const TRIP_SCORE = { nodata: 50, local: 100, day: 100, red: 85, same: 72, before: 40, none: 15 };
-export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data' };
+export const TRIP_SCORE = { nodata: 50, routes: 55, local: 100, day: 100, red: 85, same: 72, before: 40, none: 15 };
+export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data', routes: 'Flights abroad: check times' };
 export function scoreGame(g, prefs) {
   scoreWeather(g);
   g.level = g.info?.level || 0;
@@ -974,9 +1149,9 @@ const SG_TYPE = { mlb: 'mlb', aaa: 'minor_league_baseball', nhl: 'nhl', nba: 'nb
   wnba: 'wnba', mls: 'mls', nwsl: 'nwsl', mbb: 'ncaa_basketball', wbb: 'ncaa_womens_basketball', mhk: 'ncaa_hockey', cbase: 'ncaa_baseball',
   golf: 'golf', tennis: 'tennis', racing: 'auto_racing' };
 export async function attachPrices(list, start, end, clientId) {
-  for (const g of list) g.sgUrl = null;
+  for (const g of list) if (SG_TYPE[g.sport]) g.sgUrl = null;
   if (!clientId) return { ok: false, reason: 'nokey' };
-  const sports = [...new Set(list.map(g => g.sport))];
+  const sports = [...new Set(list.map(g => g.sport))].filter(sp => SG_TYPE[sp]);   // shows come with their prices already
   let matched = 0, failed = null;
   await Promise.all(sports.map(async sport => {
     try {

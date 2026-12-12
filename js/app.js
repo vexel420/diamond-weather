@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=19';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=20';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
-  loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate,
+  loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=19';
+} from './core.js?v=20';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,9 +12,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const TABS = {
   pro: [['mlb', 'MLB'], ['aaa', 'Triple-A'], ['nhl', 'NHL'], ['nba', 'NBA'], ['nfl', 'NFL'], ['mls', 'MLS'], ['wnba', 'WNBA'], ['nwsl', 'NWSL'],
     ['golf', 'Golf'], ['tennis', 'Tennis'], ['racing', 'Racing']],
-  college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']]
+  college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']],
+  events: [['launch', 'Rocket launches'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy']]
 };
-const ALL_SPORTS = [...TABS.pro, ...TABS.college].map(x => x[0]);
+const ALL_SPORTS = [...TABS.pro, ...TABS.college, ...TABS.events].map(x => x[0]);
+const SHOWS = ['broadway', 'theater', 'comedy'];
+const noun = (n = 2) => prefs.tab === 'events' ? (n === 1 ? 'event' : 'events') : (n === 1 ? 'game' : 'games');
 const tabSports = () => prefs.tab === 'fav' ? favSports() : TABS[prefs.tab].map(x => x[0]);
 const activeSports = () => prefs.tab === 'fav' ? favSports() : prefs.sports.filter(s => tabSports().includes(s));
 // Favorites: whole leagues, and single teams (kept with their sport, since a school plays in several)
@@ -50,6 +53,7 @@ try {
   if (prefs.airline && !prefs.airlines.length) prefs.airlines = [prefs.airline];
   delete prefs.airline; delete prefs.latest;
   if (prefs.tempBasis === 'both') prefs.tempBasis = 'actual';
+  if (prefs.home === 'PBI') { prefs.home = 'DJT'; prefs.homeLabel = (prefs.homeLabel || '').replace('PBI', 'DJT'); }   // Palm Beach's airport code changed
   prefs.v = 3;
 } catch { /* storage unavailable: run with defaults */ }
 // Sports added since this browser last visited start switched on
@@ -77,11 +81,14 @@ const tMain = f => prefs.units === 'C' ? toC(f) : Math.round(f);   // the main n
 const deg = f => prefs.units === 'both' ? `${Math.round(f)}°F / ${toC(f)}°C` : `${tMain(f)}°`;
 const bigTemp = f => prefs.units === 'both' ? `${Math.round(f)}°F<small>${toC(f)}°C</small>` : `${tMain(f)}°`;
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
-const SPORT_NAME = Object.fromEntries([...TABS.pro, ...TABS.college]);
+const LEAGUE_NAME = Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events].map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
+const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch' };
 const START_WORD = { mlb: 'first pitch', aaa: 'first pitch', nhl: 'puck drop', nba: 'tip-off', nfl: 'kickoff', mls: 'kickoff', wnba: 'tip-off', nwsl: 'kickoff',
-  golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch' };
+  golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch',
+  launch: 'liftoff', broadway: 'curtain', theater: 'curtain', comedy: 'the show' };
 const PLACE_WORD = { mlb: 'ballpark', aaa: 'ballpark', nhl: 'arena', nba: 'arena', nfl: 'stadium', mls: 'stadium', wnba: 'arena', nwsl: 'stadium',
-  golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark' };
+  golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark',
+  launch: 'viewing spots', broadway: 'theater', theater: 'theater', comedy: 'venue' };
 
 const ICON = {
   clear: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
@@ -115,20 +122,26 @@ const SOURCES = [
   { label: "Men's college basketball", sports: ['mbb'], load: (a, b) => loadEspn('mbb', a, b), next: e => nextEspnDate('mbb', e) },
   { label: "Women's college basketball", sports: ['wbb'], load: (a, b) => loadEspn('wbb', a, b), next: e => nextEspnDate('wbb', e) },
   { label: "Men's college hockey", sports: ['mhk'], load: (a, b) => loadEspn('mhk', a, b), next: e => nextEspnDate('mhk', e) },
-  { label: 'College baseball', sports: ['cbase'], load: (a, b) => loadEspn('cbase', a, b), next: e => nextEspnDate('cbase', e) }
+  { label: 'College baseball', sports: ['cbase'], load: (a, b) => loadEspn('cbase', a, b), next: e => nextEspnDate('cbase', e) },
+  { label: 'Rocket launch', sports: ['launch'], load: loadLaunches, next: nextLaunchDate },
+  // shows come from SeatGeek and need the user's own free client ID; there's no calendar to look ahead with
+  { label: 'Broadway', sports: ['broadway'], load: (a, b) => loadShows('broadway', a, b, prefs.sgKey), next: async () => null },
+  { label: 'Theater', sports: ['theater'], load: (a, b) => loadShows('theater', a, b, prefs.sgKey), next: async () => null },
+  { label: 'Comedy', sports: ['comedy'], load: (a, b) => loadShows('comedy', a, b, prefs.sgKey), next: async () => null }
 ];
+let needKey = [];   // shows asked for without a SeatGeek client ID
 async function load() {
   const seq = ++loadSeq;
-  state = 'loading'; errors = []; nextDate = null; priceInfo = null; weatherDone = false; flightsDone = false;
+  state = 'loading'; errors = []; needKey = []; nextDate = null; priceInfo = null; weatherDone = false; flightsDone = false;
   render();
   const start = anchor, end = addDays(anchor, prefs.span - 1);
   const sources = SOURCES.filter(x => x.sports.some(sp => activeSports().includes(sp)));
   const lists = await Promise.all(sources.map(x =>
-    x.load(start, end).catch(e => { errors.push(x.label); console.error(e); return []; })));
+    x.load(start, end).catch(e => { if (e.nokey) needKey.push(x.label); else { errors.push(x.label); console.error(e); } return []; })));
   if (seq !== loadSeq) return;
   games = lists.flat().filter(g => activeSports().includes(g.sport) && (prefs.tab !== 'fav' || isFavGame(g)));
   if (!games.length) {
-    if (sources.length && errors.length === sources.length) { state = 'error'; render(); return; }
+    if (sources.length && errors.length && errors.length + needKey.length === sources.length) { state = 'error'; render(); return; }
     // a team's next game isn't known without loading its league day by day, so Favorites only suggests a longer range
     const cands = prefs.tab === 'fav' && prefs.favTeams.length ? [] : await Promise.all(sources.map(x => x.next(end).catch(() => null)));
     if (seq !== loadSeq) return;
@@ -191,7 +204,7 @@ function passes(g) {
     if (prefs.trip === 'day' && !(k === 'day' || k === 'red' || k === 'local')) return false;
     if (prefs.trip === 'same' && !(k === 'day' || k === 'red' || k === 'same' || k === 'local')) return false;
   }
-  if (prefs.maxPrice < DEFAULTS.maxPrice && hasPrices() && (g.price == null || g.price > prefs.maxPrice)) return false;
+  if (prefs.maxPrice < DEFAULTS.maxPrice && hasPrices() && g.sport !== 'launch' && (g.price == null || g.price > prefs.maxPrice)) return false;   // watching a launch is free
   const wxOn = prefs.minTemp > DEFAULTS.minTemp || prefs.maxTemp < DEFAULTS.maxTemp || prefs.maxRain < DEFAULTS.maxRain;
   if (!wxOn) return true;
   if ((g.indoor || g.roof) && prefs.coverPass) return true;
@@ -237,12 +250,17 @@ function tripFact(g) {
   const t = prefs.home ? g.trip : null;
   if (!t) return `<div class="fact"><div class="k">Land by ${g.tbd ? 'time pending' : by}</div><div class="s">${g.tbd ? 'Start time not confirmed' : `at ${arr.a}, with ${spare(prefs.cushion)} to spare`}</div></div>`;
   if (prefs.home && !scheduleMonth(prefs.home) && t.kind === 'nodata' && !flightsDone) return `<div class="fact"><div class="k">Checking flights</div><div class="s">One moment</div></div>`;
-  const tone = { local: 4, day: 4, red: 3, same: 3, before: 2, none: 1, nodata: 0 }[t.kind];
+  const tone = { local: 4, day: 4, red: 3, same: 3, before: 2, none: 1, nodata: 0, routes: 2 }[t.kind];
   const tz = c => AIRPORTS[c]?.[3];
   const n = k => `${k} flight${k === 1 ? '' : 's'}`;
   let sub;
   if (t.kind === 'local') sub = 'No flight needed';
   else if (t.kind === 'nodata') sub = 'Schedules cover US domestic flights only';
+  else if (t.kind === 'routes') {
+    const direct = t.out.filter(r => !r.via), name = a => AIRLINE_NAME[a] || a;
+    sub = direct.length ? `Nonstop on ${[...new Set(direct.flatMap(r => r.air))].map(name).join(', ')}`
+      : t.out.length ? `Via ${t.out[0].via} on ${t.out[0].air.map(name).join(' or ')}` : 'Routes home only';
+  }
   else if (t.kind === 'none') sub = `Nothing on ${airlineText()} in the schedule`;
   else if (t.kind === 'red') sub = `${n(t.out.length + t.more)} there in time, overnight home`;
   else if (t.kind === 'day') sub = `${n(t.out.length + t.more)} there in time, ${n(t.back.length)} home after`;
@@ -356,7 +374,8 @@ function planHTML(g) {
   if (t?.kind === 'local') li.push(`<li class="yes"><span>${esc(t.airport)} is in your home area. No flight needed.</span></li>`);
   const head = `<ul>${li.join('')}</ul>`;
   if (!t || t.kind === 'local') return `<div class="plan">${head}</div>`;
-  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">There's no schedule data for this trip. The schedules come from US Department of Transportation records, which cover domestic flights by US airlines only.</p>${liveHTML(g, t)}</div>`;
+  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">No route to ${esc(t.airport)} on ${esc(airlineText())} in the schedules. They come from US Department of Transportation records: timed schedules for domestic flights, and the routes US airlines fly abroad.</p>${liveHTML(g, t)}</div>`;
+  if (t.kind === 'routes') return `<div class="plan">${head}${routesPlan(g, t)}${liveHTML(g, t)}<p class="cap">Routes your airlines flew in ${monthName(t.month)}, from US Department of Transportation records of flights to and from other countries. Those records have no times, so check the timetable ${prefs.adbKey ? 'with the live check or ' : ''}in your airline's app. This can't see seat loads, so check your airline's non-rev listing before you go.</p></div>`;
   const tz = c => AIRPORTS[c]?.[3];
   const name = a => AIRLINE_NAME[a] || a;
   const itin = it => {
@@ -385,6 +404,30 @@ function planHTML(g) {
     : `Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.`;
   return `<div class="plan">${head}${body}${t.live ? '' : liveHTML(g, t)}<p class="cap">${source}</p></div>`;
 }
+// Trips abroad: the routes there and back, with how often each one flies
+function routesPlan(g, t) {
+  const name = a => AIRLINE_NAME[a] || a;
+  // who sells the flights, and which airlines fly them for those that sell them
+  const who = r => {
+    const groups = new Map();
+    for (const l of r.legs) {
+      const k = l.sold.filter(a => r.air.includes(a)).map(name).join(' or ');
+      if (!groups.has(k)) groups.set(k, new Set());
+      groups.get(k).add(OPERATOR_NAME[l.op] || AIRLINE_NAME[l.op] || l.op);
+    }
+    return [...groups].map(([k, ops]) => ops.size === 1 && ops.has(k) ? k : `${k} (flown by ${[...ops].join(' and ')})`).join(', ');
+  };
+  const often = n => `${n} flight${n === 1 ? '' : 's'} in ${monthName(t.month).split(' ')[0]}${n >= 45 ? `, about ${Math.round(n / 30)} a day` : n >= 8 ? `, about ${Math.round(n / 30 * 7)} a week` : ''}`;
+  const item = (r, home) => {
+    const l = r.legs[0];
+    const where = r.via ? `Via ${r.via}` : 'Nonstop';
+    const extra = r.via ? `. ${r.daily ? `About ${r.daily} a day` : 'Some flights'} ${home ? `from ${r.via} to ${prefs.home}` : `from ${prefs.home} to ${r.via}`} on ${r.air.map(name).join(' or ')}` : '';
+    return `<li><span class="when">${where}<span>${esc(often(r.n))}</span></span><span class="fl">${esc(`${l.o} to ${l.d} on ${who(r)}${extra}`)}</span></li>`;
+  };
+  const list = (rs, home) => rs.length ? `<ul class="itins">${rs.map(r => item(r, home)).join('')}</ul>` : '';
+  return `<h5>There</h5>${t.out.length ? `<p class="hint">Routes from ${prefs.home} to ${esc(t.airport)} on ${esc(airlineText())}. Plan to land by ${clock(mainArrival(g).by, AIRPORTS[t.airport][3])}${t.airport !== mainArrival(g).a ? ` at ${mainArrival(g).a}` : ''}.</p>${list(t.out)}` : `<p class="hint">No route there on ${esc(airlineText())}.</p>`}
+    <h5>Home</h5>${t.back.length ? list(t.back, true) : `<p class="hint">No route home on ${esc(airlineText())}.</p>`}`;
+}
 // The live-check button, for anyone who has added their own AeroDataBox key
 const liveState = new Map();   // game id: 'busy' with progress, or an error
 function liveHTML(g, t) {
@@ -397,6 +440,25 @@ function liveHTML(g, t) {
     : st?.why ? 'The live check didn\'t finish. AeroDataBox may be busy; try again.' : '';
   return `<div class="acts live"><button class="btn ghost" data-do="live" type="button">Check live flights for ${esc(niceDate(g.date, { month: 'short', day: 'numeric' }))}</button>
     <span class="muted">Usually ${LIVE_UNITS * 4} units, more if game day doesn't work. ${used} of ${LIVE_FREE} free units used this month.</span></div>${err ? `<p class="hint warn">${err}</p>` : ''}`;
+}
+
+// Launch details in place of tickets: the window, how firm the date is, and where people watch
+function launchHTML(g, isSaved) {
+  const L = g.launch, [ws, we] = L.window;
+  const li = [];
+  if (!L.timed) li.push(`<li class="no"><span>${L.prec === 'HR' ? `Only the hour is set so far: around ${clock(g.start, g.tz)}.` : 'Only the date is set so far, not the time.'} Times firm up a few days out.</span></li>`);
+  else if (we - ws > 60000) li.push(`<li class="yes"><span><b>Launch window ${clock(ws, g.tz)} to ${clock(we, g.tz)}.</b> It can go any time in the window, so be in place by the start.</span></li>`);
+  else li.push(`<li class="yes"><span><b>Instantaneous window at ${clock(ws, g.tz)}.</b> It goes on the second or not at all that day.</span></li>`);
+  if (L.prob != null) li.push(`<li><span>The launch weather forecast gives a ${L.prob}% chance the weather allows a launch${L.concerns ? `. Concerns: ${esc(L.concerns)}` : ''}.</span></li>`);
+  li.push(`<li><span>Launches slip often, sometimes on the day. Check the morning you fly, and keep a backup plan for getting home.</span></li>`);
+  return `<div class="block"><h4>The launch</h4>
+    <div class="plan"><ul>${li.join('')}</ul></div>
+    ${L.view ? `<p class="hint" style="margin:10px 0">${esc(L.view)}</p>` : ''}
+    <p class="hint">${esc([L.provider, L.pad].filter(Boolean).join(', '))}${L.orbit ? `, to ${esc(L.orbit.toLowerCase())}` : ''}.${L.desc ? ` ${esc(L.desc.length > 260 ? L.desc.slice(0, L.desc.lastIndexOf(' ', 250)) + '…' : L.desc)}` : ''}</p>
+    <div class="acts" style="margin-top:10px">
+      ${L.map ? `<a class="btn ghost" href="${esc(L.map)}" target="_blank" rel="noopener">Pad on a map</a>` : ''}
+      <button class="btn ghost save" data-do="save" aria-pressed="${isSaved}" type="button">${isSaved ? 'Saved site' : 'Save site'}</button>
+    </div></div>`;
 }
 
 function cardHTML(g, rank, showDate) {
@@ -421,7 +483,7 @@ function cardHTML(g, rank, showDate) {
       </div>
       <div>
         <div class="block"><h4>Airport to the ${PLACE_WORD[g.sport] || 'venue'}</h4>${routesHTML(g)}</div>
-        <div class="block"><h4>Tickets${g.price != null ? `, from $${g.price} on ${esc(g.priceSrc || 'SeatGeek')}` : ''}</h4>
+        ${g.launch ? launchHTML(g, isSaved) : `<div class="block"><h4>Tickets${g.price != null ? `, from $${g.price} on ${esc(g.priceSrc || 'SeatGeek')}` : ''}</h4>
           ${g.note ? `<p class="hint" style="margin-bottom:10px">${esc(g.note)}</p>` : ''}
           <div class="acts">
             ${t.vivid ? `<a class="btn ${g.priceSrc === 'Vivid Seats' ? 'accent' : 'ghost'}" href="${esc(t.vivid)}" target="_blank" rel="noopener">Vivid Seats</a>` : ''}
@@ -430,11 +492,11 @@ function cardHTML(g, rank, showDate) {
             ${t.team ? `<a class="btn ghost" href="${esc(t.team)}" target="_blank" rel="noopener">Team box office</a>` : ''}
             <button class="btn ghost save" data-do="save" aria-pressed="${isSaved}" type="button">${isSaved ? 'Saved venue' : 'Save venue'}</button>
           </div>
-        </div>
+        </div>`}
         <div class="block"><h4>Favorites</h4>
           <div class="acts stars">
             ${[g.away, g.home].filter(t => t?.name).map(t => { const on = isFavTeam(g.sport, t.name); return `<button class="btn ghost" data-do="fav-team" data-team="${esc(t.name)}" data-short="${esc(t.short)}" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>${esc(t.short)}</button>`; }).join('')}
-            ${(on => `<button class="btn ghost" data-do="fav-league" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>All ${esc(SPORT_NAME[g.sport])}</button>`)(prefs.favLeagues.includes(g.sport))}
+            ${(on => `<button class="btn ghost" data-do="fav-league" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>All ${esc(LEAGUE_NAME[g.sport])}</button>`)(prefs.favLeagues.includes(g.sport))}
           </div>
         </div>
       </div>
@@ -471,7 +533,7 @@ function render() {
   $('pairs').innerHTML = ''; notice.innerHTML = ''; $('foot').hidden = true;
 
   if (state === 'loading') {
-    count.textContent = `Loading games for ${range}`;
+    count.textContent = `Loading ${noun()} for ${range}`;
     list.innerHTML = `<div class="cards">${'<div class="skel"></div>'.repeat(5)}</div>`;
     return;
   }
@@ -487,33 +549,42 @@ function render() {
   }
   if (!activeSports().length) {
     count.textContent = '';
-    list.innerHTML = `<div class="empty"><h3>Pick a sport</h3><p>Tap All, or turn on any sport above, to see what's on.</p></div>`;
+    list.innerHTML = prefs.tab === 'events' ? `<div class="empty"><h3>Pick a kind of event</h3><p>Tap All, or turn on rocket launches, Broadway, theater or comedy above.</p></div>`
+      : `<div class="empty"><h3>Pick a sport</h3><p>Tap All, or turn on any sport above, to see what's on.</p></div>`;
+    return;
+  }
+  const keyNote = needKey.length ? `<div class="note"><p>${esc(needKey.join(', ').replace(/, ([^,]*)$/, ' and $1'))} ${needKey.length > 1 ? 'come' : 'comes'} from SeatGeek. Add your free SeatGeek client ID in settings to see shows and their prices.</p><button class="link" data-do="settings" type="button">Open settings</button></div>` : '';
+  if (!games.length && needKey.length && needKey.length === activeSports().filter(x => SHOWS.includes(x)).length && activeSports().every(x => SHOWS.includes(x))) {
+    count.textContent = '';
+    list.innerHTML = `<div class="empty"><h3>Shows need a SeatGeek client ID</h3><p>Broadway, theater and comedy listings, with prices, come from SeatGeek. Their client ID is free: sign in at seatgeek.com/account/develop, create an app, and paste the client ID into settings. It stays in this browser.</p><div class="acts"><button class="btn primary" data-do="settings" type="button">Open settings</button></div></div>`;
     return;
   }
   if (!games.length) {
     count.textContent = '';
-    list.innerHTML = `<div class="empty"><h3>No games ${prefs.span === 1 ? 'on' : 'from'} ${esc(range)}</h3>
-      <p>${nextDate ? `The next games in ${prefs.tab === 'fav' ? 'your favorites' : 'the sports you picked'} are on ${esc(niceDate(nextDate))}.` : prefs.tab === 'fav' ? 'None of your favorites play on these dates.' : 'Nothing is on the calendar for these dates in the sports you picked.'}</p>
+    notice.innerHTML = keyNote;
+    const picked = prefs.tab === 'events' ? 'the events you picked' : 'the sports you picked';
+    list.innerHTML = `<div class="empty"><h3>No ${noun()} ${prefs.span === 1 ? 'on' : 'from'} ${esc(range)}</h3>
+      <p>${nextDate ? `The next ${noun()} in ${prefs.tab === 'fav' ? 'your favorites' : picked} are on ${esc(niceDate(nextDate))}.` : prefs.tab === 'fav' ? 'None of your favorites play on these dates.' : `Nothing is on the calendar for these dates in ${picked}.`}</p>
       ${!nextDate && prefs.tab === 'fav' && prefs.span < 7 ? `<div class="acts"><button class="btn primary" data-do="span7" type="button">Look at 7 days</button></div>` : ''}
       ${nextDate ? `<div class="acts"><button class="btn primary" data-do="jump" data-date="${nextDate}" type="button">Go to ${esc(niceDate(nextDate, { month: 'long', day: 'numeric' }))}</button></div>` : ''}</div>`;
     return;
   }
 
   const shown = games.filter(passes);
-  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
+  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${s === 'launch' ? (n === 1 ? 'rocket launch' : 'rocket launches') : SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
   const events = shown.filter(g => g.title).length;
-  const noun = !events ? (shown.length === 1 ? 'game' : 'games') : events === shown.length ? (shown.length === 1 ? 'event' : 'events') : 'games and events';
-  count.innerHTML = `<strong>${shown.length} ${noun}</strong>, ${esc(range)}${bySport && activeSports().length > 1 ? ` <span class="muted">(${bySport})</span>` : ''}`;
+  const what = !events ? (shown.length === 1 ? 'game' : 'games') : events === shown.length ? (shown.length === 1 ? 'event' : 'events') : 'games and events';
+  count.innerHTML = `<strong>${shown.length} ${what}</strong>, ${esc(range)}${bySport && activeSports().length > 1 ? ` <span class="muted">(${bySport})</span>` : ''}`;
 
-  const notes = [];
+  const notes = keyNote ? [keyNote] : [];
   if (errors.includes('weather')) notes.push(`<div class="note warn"><p>Some forecasts didn't load. The weather service may be busy.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
-  for (const src of SOURCES) if (errors.includes(src.label)) notes.push(`<div class="note warn"><p>${src.label === 'Baseball' ? 'Baseball schedules' : `The ${src.label} schedule`} didn't load. Showing what did.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
-  if (!prefs.home) notes.push(`<div class="note"><p>Add your home airport and airline to see which games you can fly to and from in a day.</p><button class="link" data-do="settings" type="button">Set home airport</button></div>`);
+  for (const src of SOURCES) if (errors.includes(src.label)) notes.push(`<div class="note warn"><p>${src.label === 'Baseball' ? 'Baseball schedules' : SHOWS.includes(src.sports[0]) ? `${src.label} listings from SeatGeek` : `The ${src.label} schedule`} didn't load${SHOWS.includes(src.sports[0]) ? '. Check your SeatGeek client ID in settings' : ''}. Showing what did.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
+  if (!prefs.home) notes.push(`<div class="note"><p>Add your home airport and airline to see which ${noun()} you can fly to and from in a day.</p><button class="link" data-do="settings" type="button">Set home airport</button></div>`);
   if (prefs.sgKey && priceInfo && !priceInfo.ok) notes.push(`<div class="note warn"><p>Ticket prices didn't load. Check that your SeatGeek client ID is right.</p><button class="link" data-do="settings" type="button">Open settings</button></div>`);
   notice.innerHTML = notes.join('');
 
   if (!shown.length) {
-    list.innerHTML = `<div class="empty"><h3>No games match your filters</h3><p>${games.length} game${games.length === 1 ? ' is' : 's are'} scheduled. Loosen a filter to see ${games.length === 1 ? 'it' : 'them'}.</p><div class="acts"><button class="btn primary" data-do="reset" type="button">Reset filters</button></div></div>`;
+    list.innerHTML = `<div class="empty"><h3>No ${noun()} match your filters</h3><p>${games.length} ${noun(games.length)} ${games.length === 1 ? 'is' : 'are'} scheduled. Loosen a filter to see ${games.length === 1 ? 'it' : 'them'}.</p><div class="acts"><button class="btn primary" data-do="reset" type="button">Reset filters</button></div></div>`;
     return;
   }
   $('pairs').innerHTML = pairsHTML();
@@ -526,7 +597,7 @@ function render() {
     const days = [...new Set(all.map(g => g.date))];
     list.innerHTML = days.map(d => {
       const l = all.filter(g => g.date === d), total = shown.filter(g => g.date === d).length;
-      return `<h3 class="group">${esc(niceDate(d))} <small>${total} game${total > 1 ? 's' : ''}</small></h3><div class="cards">${l.map(g => cardHTML(g, 0, false)).join('')}</div>`;
+      return `<h3 class="group">${esc(niceDate(d))} <small>${total} ${noun(total)}</small></h3><div class="cards">${l.map(g => cardHTML(g, 0, false)).join('')}</div>`;
     }).join('') + more;
   } else {
     const val = { best: g => g.best, wx: g => g.wxScore, transit: g => g.transitScore, trip: g => g.tripScore ?? -1, price: g => (g.price == null ? -1e6 : -g.price) }[prefs.sort];
@@ -539,6 +610,7 @@ function render() {
   foot.innerHTML = `<p>Land-by times allow ${DEPLANE} minutes to get off the plane, the transit ride, and ${spare(prefs.cushion)} to spare before the start; change the spare time in Trip settings.</p>
     <p>Best overall ranks games by weather, the airport-to-venue ride${prefs.home ? ' and how easy the flight is' : ''}. Weather looks at the hours you would be in your seat: a feels-like temperature between ${deg(65)} and ${deg(82)}, the highest rain chance, wind and storms. The temperature filters use either the actual or the feels-like temperature at the start, as you choose. Indoor and roofed venues are mostly shielded from it.</p>
     <p>Transit times are estimates without checked bags, written by hand; service thins out late, so check the last train before a night game. All times are local to the venue.</p>
+    ${prefs.tab === 'events' || games.some(g => g.launch || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater and comedy listings and prices come from SeatGeek.</p>` : ''}
     <p>Schedules from MLB, the NHL and ESPN${upd ? ` (NHL refreshed ${new Date(upd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, weather from Open-Meteo${hasPrices() ? `, prices from ${[...new Set(games.filter(g => g.price != null).map(g => g.priceSrc || 'SeatGeek'))].join(' and ')}` : ''}. College basketball covers Division I. ESPN lists only some college baseball games.</p>`;
 }
 
@@ -591,6 +663,7 @@ function openFavs() {
   const box = (s, name) => `<label class="check"><input type="checkbox" value="${s}"${prefs.favLeagues.includes(s) ? ' checked' : ''}><span>${esc(name)}</span></label>`;
   $('favPro').innerHTML = TABS.pro.map(([s, n]) => box(s, n)).join('');
   $('favCollege').innerHTML = TABS.college.map(([s, n]) => box(s, n)).join('');
+  $('favEvents').innerHTML = TABS.events.map(([s, n]) => box(s, n)).join('');
   $('favDlg').showModal();
 }
 $('favForm').onsubmit = e => {
@@ -723,7 +796,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=19')
+  airportLoad ||= fetch('data/airports.json?v=20')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
