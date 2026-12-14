@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=27';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=28';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -77,7 +77,11 @@ async function fetchJSON(url, ms, tries) {
   for (let n = 1; ; n++) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
-      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { final: res.status >= 400 && res.status < 500 && res.status !== 429 });
+      if (!res.ok) {
+        // keep the service's own words (SeatGeek says "Invalid client credentials"), to show the person
+        const detail = await res.json().then(d => d?.message || d?.errors?.[0]?.message || '').catch(() => '');
+        throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status, detail: String(detail).slice(0, 160), final: res.status >= 400 && res.status < 500 && res.status !== 429 });
+      }
       return await res.json();
     } catch (e) {
       if (e.final || n >= tries) throw e;
@@ -251,7 +255,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -495,18 +499,15 @@ export async function loadShows(kind, start, end, key) {
   if (!cats?.length) return [];
   const ck = `${kind}|${start}|${end}|${key}`;
   if (!showCache.has(ck)) showCache.set(ck, (async () => {
-    const ids = cats.map(t => t.id).join(',');
-    const events = [];
-    for (let page = 1; page <= 2; page++) {
-      const d = await getJSON(`${SG}/events?client_id=${encodeURIComponent(key)}&taxonomies.id=${ids}&datetime_local.gte=${start}T00:00:00&datetime_local.lte=${end}T23:59:59`
-        + `&sort=score.desc&per_page=200&page=${page}`, 20000);
-      events.push(...(d.events || []));
-      if (!d.events || d.events.length < 200) break;
-    }
+    // one request per category: SeatGeek doesn't document a list of ids in one filter
+    const seen = new Set(), events = [];
+    const pages = await Promise.all(cats.slice(0, 12).map(t => getJSON(`${SG}/events?client_id=${encodeURIComponent(key)}&taxonomies.id=${t.id}`
+      + `&datetime_local.gte=${start}T00:00:00&datetime_local.lte=${end}T23:59:59&sort=score.desc&per_page=200`, 20000)));
+    for (const d of pages) for (const e of d.events || []) if (!seen.has(e.id)) { seen.add(e.id); events.push(e); }
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -801,7 +802,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=27').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=28').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
@@ -1312,7 +1313,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));

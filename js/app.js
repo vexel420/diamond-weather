@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=27';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=28';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=27';
+} from './core.js?v=28';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -138,14 +138,15 @@ const SOURCES = [
   { label: 'Concerts', sports: ['concert'], load: (a, b) => loadShows('concert', a, b, prefs.sgKey), next: async () => null }
 ];
 let needKey = [];   // shows asked for without a SeatGeek client ID
+let sgSaid = '';     // SeatGeek's own reason when listings didn't load
 async function load() {
   const seq = ++loadSeq;
-  state = 'loading'; errors = []; needKey = []; nextDate = null; priceInfo = null; weatherDone = false; flightsDone = false;
+  state = 'loading'; errors = []; needKey = []; sgSaid = ''; nextDate = null; priceInfo = null; weatherDone = false; flightsDone = false;
   render();
   const start = anchor, end = addDays(anchor, prefs.span - 1);
   const sources = SOURCES.filter(x => x.sports.some(sp => activeSports().includes(sp)));
   const lists = await Promise.all(sources.map(x =>
-    x.load(start, end).catch(e => { if (e.nokey) needKey.push(x.label); else { errors.push(x.label); console.error(e); } return []; })));
+    x.load(start, end).catch(e => { if (e.nokey) needKey.push(x.label); else { errors.push(x.label); if (x.sports.some(s => SHOWS.includes(s))) sgSaid ||= sgReason(e); console.error(e); } return []; })));
   if (seq !== loadSeq) return;
   games = lists.flat().filter(g => activeSports().includes(g.sport) && (prefs.tab !== 'fav' || isFavGame(g)));
   if (!games.length) {
@@ -609,6 +610,14 @@ function downloadIcs(g) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const watchOf = g => prefs.watch.find(w => w.id === g.id);
+// Why SeatGeek turned the request down, in plain words, with its own message
+function sgReason(e) {
+  const said = e.detail ? ` SeatGeek said: "${e.detail}".` : '';
+  if (e.status === 401 || e.status === 403) return `SeatGeek didn't accept the client ID in Trip settings.${said} Paste the Client ID from seatgeek.com/account/develop (not the Client Secret), and check that the app there is approved.`;
+  if (e.status === 429) return `SeatGeek is limiting requests right now.${said} Try again in a few minutes.`;
+  if (e.status) return `SeatGeek answered with an error (${e.status}).${said} Try again in a few minutes.`;
+  return "SeatGeek didn't answer. Check your connection and try again.";
+}
 // Buy now, or once you're on the plane? From how many tickets are listed.
 function buyText(g, tt) {
   const n = tt.n.toLocaleString('en-US'), w = eventWord(g);
@@ -912,7 +921,9 @@ function render() {
   }
   if (state === 'error') {
     count.textContent = '';
-    list.innerHTML = `<div class="empty"><h3>The schedule didn't load</h3><p>The schedule service didn't answer. Check your connection and try again.</p><div class="acts"><button class="btn primary" data-do="reload" type="button">Try again</button></div></div>`;
+    list.innerHTML = sgSaid && activeSports().every(x => SHOWS.includes(x))
+      ? `<div class="empty"><h3>SeatGeek didn't send the listings</h3><p>${esc(sgSaid)}</p><div class="acts"><button class="btn primary" data-do="settings" type="button">Open settings</button><button class="btn ghost" data-do="reload" type="button">Try again</button></div></div>`
+      : `<div class="empty"><h3>The schedule didn't load</h3><p>The schedule service didn't answer. Check your connection and try again.</p><div class="acts"><button class="btn primary" data-do="reload" type="button">Try again</button></div></div>`;
     return;
   }
   if (prefs.tab === 'fav' && !activeSports().length) {
@@ -951,7 +962,10 @@ function render() {
 
   const notes = keyNote ? [keyNote] : [];
   if (errors.includes('weather')) notes.push(`<div class="note warn"><p>Some forecasts didn't load. The weather service may be busy.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
-  for (const src of SOURCES) if (errors.includes(src.label)) notes.push(`<div class="note warn"><p>${src.label === 'Baseball' ? 'Baseball schedules' : SHOWS.includes(src.sports[0]) ? `${src.label} listings from SeatGeek` : `The ${src.label} schedule`} didn't load${SHOWS.includes(src.sports[0]) ? '. Check your SeatGeek client ID in settings' : ''}. Showing what did.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
+  for (const src of SOURCES) if (errors.includes(src.label) && !SHOWS.includes(src.sports[0])) notes.push(`<div class="note warn"><p>${src.label === 'Baseball' ? 'Baseball schedules' : `The ${src.label} schedule`} didn't load. Showing what did.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
+  // one note for every SeatGeek listing that failed: they fail for the same reason
+  const sgFailed = SOURCES.filter(src => SHOWS.includes(src.sports[0]) && errors.includes(src.label)).map(src => src.label);
+  if (sgFailed.length) notes.push(`<div class="note warn"><p>${esc(sgFailed.join(', ').replace(/, ([^,]*)$/, ' and $1'))} listings from SeatGeek didn't load. ${esc(sgSaid || 'Check your SeatGeek client ID in settings.')}</p><button class="link" data-do="settings" type="button">Open settings</button></div>`);
   if (!prefs.home) notes.push(`<div class="note"><p>Add your home airport and airline to see which ${noun()} you can fly to and from in a day.</p><button class="link" data-do="settings" type="button">Set home airport</button></div>`);
   if (prefs.sgKey && priceInfo && !priceInfo.ok) notes.push(`<div class="note warn"><p>Ticket prices didn't load. Check that your SeatGeek client ID is right.</p><button class="link" data-do="settings" type="button">Open settings</button></div>`);
   notice.innerHTML = notes.join('');
@@ -1190,7 +1204,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=27')
+  airportLoad ||= fetch('data/airports.json?v=28')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
