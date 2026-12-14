@@ -32,7 +32,7 @@ if (!AIRPORTS[prefs.home] && Array.isArray(settings.homeInfo)) AIRPORTS[prefs.ho
 const site = settings.site || '';
 const sgKey = process.env.SEATGEEK_CLIENT_ID || '';
 const ESPN_SPORTS = ['nba', 'nfl', 'mls', 'wnba', 'nwsl', 'cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase'];
-const SHOWS = ['broadway', 'theater', 'comedy'];
+const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
 
 async function loadAll(sports, start, end) {
   const jobs = [];

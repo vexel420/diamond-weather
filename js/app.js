@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=23';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=24';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst
-} from './core.js?v=23';
+} from './core.js?v=24';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,10 +13,10 @@ const TABS = {
   pro: [['mlb', 'MLB'], ['aaa', 'Triple-A'], ['nhl', 'NHL'], ['nba', 'NBA'], ['nfl', 'NFL'], ['mls', 'MLS'], ['wnba', 'WNBA'], ['nwsl', 'NWSL'],
     ['golf', 'Golf'], ['tennis', 'Tennis'], ['racing', 'Racing']],
   college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']],
-  events: [['launch', 'Rocket launches'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy']]
+  events: [['launch', 'Rocket launches'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy'], ['concert', 'Concerts']]
 };
 const ALL_SPORTS = [...TABS.pro, ...TABS.college, ...TABS.events].map(x => x[0]);
-const SHOWS = ['broadway', 'theater', 'comedy'];
+const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
 const noun = (n = 2) => prefs.tab === 'events' ? (n === 1 ? 'event' : 'events') : (n === 1 ? 'game' : 'games');
 const tabSports = () => prefs.tab === 'fav' ? favSports() : TABS[prefs.tab].map(x => x[0]);
 const activeSports = () => prefs.tab === 'fav' ? favSports() : prefs.sports.filter(s => tabSports().includes(s));
@@ -84,13 +84,13 @@ const deg = f => prefs.units === 'both' ? `${Math.round(f)}°F / ${toC(f)}°C` :
 const bigTemp = f => prefs.units === 'both' ? `${Math.round(f)}°F<small>${toC(f)}°C</small>` : `${tMain(f)}°`;
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
 const LEAGUE_NAME = Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events].map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
-const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch' };
+const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch', concert: 'Concert' };
 const START_WORD = { mlb: 'first pitch', aaa: 'first pitch', nhl: 'puck drop', nba: 'tip-off', nfl: 'kickoff', mls: 'kickoff', wnba: 'tip-off', nwsl: 'kickoff',
   golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch',
-  launch: 'liftoff', broadway: 'curtain', theater: 'curtain', comedy: 'the show' };
+  launch: 'liftoff', broadway: 'curtain', theater: 'curtain', comedy: 'the show', concert: 'the show' };
 const PLACE_WORD = { mlb: 'ballpark', aaa: 'ballpark', nhl: 'arena', nba: 'arena', nfl: 'stadium', mls: 'stadium', wnba: 'arena', nwsl: 'stadium',
   golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark',
-  launch: 'viewing spots', broadway: 'theater', theater: 'theater', comedy: 'venue' };
+  launch: 'viewing spots', broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
 
 const ICON = {
   clear: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
@@ -129,7 +129,8 @@ const SOURCES = [
   // shows come from SeatGeek and need the user's own free client ID; there's no calendar to look ahead with
   { label: 'Broadway', sports: ['broadway'], load: (a, b) => loadShows('broadway', a, b, prefs.sgKey), next: async () => null },
   { label: 'Theater', sports: ['theater'], load: (a, b) => loadShows('theater', a, b, prefs.sgKey), next: async () => null },
-  { label: 'Comedy', sports: ['comedy'], load: (a, b) => loadShows('comedy', a, b, prefs.sgKey), next: async () => null }
+  { label: 'Comedy', sports: ['comedy'], load: (a, b) => loadShows('comedy', a, b, prefs.sgKey), next: async () => null },
+  { label: 'Concerts', sports: ['concert'], load: (a, b) => loadShows('concert', a, b, prefs.sgKey), next: async () => null }
 ];
 let needKey = [];   // shows asked for without a SeatGeek client ID
 async function load() {
@@ -152,6 +153,11 @@ async function load() {
   }
   rescore();
   state = 'ready'; render();           // show the schedule right away, then fill in weather and prices
+  if (focusId) {
+    const el = document.querySelector(`.game[data-id="${CSS.escape(focusId)}"]`);
+    if (el) el.scrollIntoView({ block: 'start' });
+    else if (games.some(g => g.id === focusId)) { listLimit = games.length; render(); document.querySelector(`.game[data-id="${CSS.escape(focusId)}"]`)?.scrollIntoView({ block: 'start' }); }
+  }
   await Promise.all([
     attachWeather(games, start, end).catch(e => { errors.push('weather'); console.error(e); })
       .then(() => { if (seq === loadSeq) { weatherDone = true; rescore(); render(); } }),
@@ -196,6 +202,7 @@ function filterCount() {
   return n;
 }
 function passes(g) {
+  if (g.id === focusId) return true;
   const q = query.toLowerCase();
   if (q && ![g.title, g.label, g.away?.name, g.home?.name, g.venue, g.city, g.affiliate, ...(g.confs || [])].some(s => (s || '').toLowerCase().includes(q))) return false;
   if (prefs.tab === 'college' && prefs.confs.length && !(g.confs || []).some(c => prefs.confs.includes(c))) return false;
@@ -463,6 +470,43 @@ function launchHTML(g, isSaved) {
     </div></div>`;
 }
 
+// ───────── Share and calendar ─────────
+function shareUrl(g) {
+  const u = new URL(location.href.split('?')[0].split('#')[0]);
+  u.searchParams.set('date', g.date); u.searchParams.set('game', g.id); u.searchParams.set('sport', g.sport);
+  return u.toString();
+}
+async function shareGame(g, row) {
+  const url = shareUrl(g), title = g.title || `${g.away.name} at ${g.home.name}`;
+  const say = t => { const m = row.querySelector('[data-share-msg]'); if (m) m.textContent = t; };
+  if (navigator.share) { try { await navigator.share({ title, text: `${title}, ${niceDate(g.date, { month: 'short', day: 'numeric' })}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { prompt('Copy this link:', url); }
+}
+const icsTime = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const icsText = s => String(s).replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+function downloadIcs(g) {
+  const title = g.title || `${g.away.name} at ${g.home.name}`, stamp = icsTime(Date.now()), events = [];
+  const add = (uid, start, end, summary, where, desc) => events.push(['BEGIN:VEVENT', `UID:${uid}@diamond-weather`, `DTSTAMP:${stamp}`,
+    `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(end)}`, `SUMMARY:${icsText(summary)}`, where ? `LOCATION:${icsText(where)}` : '', desc ? `DESCRIPTION:${icsText(desc)}` : ''].filter(Boolean).join('\r\n') + '\r\nEND:VEVENT');
+  add(g.id, g.start, g.start + (g.hours || 3) * 3600000, title, [g.venue, g.city].filter(Boolean).join(', '),
+    `${g.tbd ? 'Start time not confirmed. ' : ''}${shareUrl(g)}`);
+  const t = prefs.home ? g.trip : null;
+  const fly = (its, label) => {
+    if (!its?.length) return;
+    const list = its.slice().sort(bestFirst), it = list[0], f = it.legs[0], l = it.legs[it.legs.length - 1];
+    const name = a => AIRLINE_NAME[a] || a;
+    const others = list.slice(1, 5).map(x => `${clock(x.dep, AIRPORTS[x.legs[0].from]?.[3])} ${name(x.legs[0].air)} ${x.legs[0].num}${x.legs.length > 1 ? ` via ${x.legs[0].to}` : ''}`);
+    add(`${g.id}-${label === "Fly there" ? "out" : "back"}`, it.dep, it.arr, `${label}: ${f.from} to ${l.to}, ${it.legs.map(x => `${name(x.air)} ${x.num}`).join(' + ')}`, `${f.from} airport`,
+      `${it.legs.map(x => `${name(x.air)} ${x.num} ${x.from} to ${x.to}`).join('; ')}.${others.length ? ` Other options: ${others.join(', ')}.` : ''} From the airlines' schedules; check your non-rev listing.`);
+  };
+  if (t && t.out) { fly(t.out, 'Fly there'); fly(t.back, 'Fly home'); }
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Diamond Weather//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = `${title.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'event'}.ics`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 const watchOf = g => prefs.watch.find(w => w.id === g.id);
 function cardHTML(g, rank, showDate) {
   const isOpen = open.has(g.id), isSaved = saved.has(g.venueKey);
@@ -500,6 +544,13 @@ function cardHTML(g, rank, showDate) {
             <button class="btn ghost save" data-do="save" aria-pressed="${isSaved}" type="button">${isSaved ? 'Saved venue' : 'Save venue'}</button>
           </div>
         </div>`}
+        <div class="block"><h4>Share and plan</h4>
+          <div class="acts">
+            <button class="btn ghost" data-do="share" type="button">Share link</button>
+            <button class="btn ghost" data-do="ics" type="button">Add to calendar</button>
+            <span class="muted" data-share-msg aria-live="polite"></span>
+          </div>
+        </div>
         <div class="block"><h4>Favorites</h4>
           <div class="acts stars">
             ${[g.away, g.home].filter(t => t?.name).map(t => { const on = isFavTeam(g.sport, t.name); return `<button class="btn ghost" data-do="fav-team" data-team="${esc(t.name)}" data-short="${esc(t.short)}" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>${esc(t.short)}</button>`; }).join('')}
@@ -685,14 +736,14 @@ function render() {
   }
   if (!activeSports().length) {
     count.textContent = '';
-    list.innerHTML = prefs.tab === 'events' ? `<div class="empty"><h3>Pick a kind of event</h3><p>Tap All, or turn on rocket launches, Broadway, theater or comedy above.</p></div>`
+    list.innerHTML = prefs.tab === 'events' ? `<div class="empty"><h3>Pick a kind of event</h3><p>Tap All, or turn on rocket launches, Broadway, theater, comedy or concerts above.</p></div>`
       : `<div class="empty"><h3>Pick a sport</h3><p>Tap All, or turn on any sport above, to see what's on.</p></div>`;
     return;
   }
   const keyNote = needKey.length ? `<div class="note"><p>${esc(needKey.join(', ').replace(/, ([^,]*)$/, ' and $1'))} ${needKey.length > 1 ? 'come' : 'comes'} from SeatGeek. Add your free SeatGeek client ID in settings to see shows and their prices.</p><button class="link" data-do="settings" type="button">Open settings</button></div>` : '';
   if (!games.length && needKey.length && needKey.length === activeSports().filter(x => SHOWS.includes(x)).length && activeSports().every(x => SHOWS.includes(x))) {
     count.textContent = '';
-    list.innerHTML = `<div class="empty"><h3>Shows need a SeatGeek client ID</h3><p>Broadway, theater and comedy listings, with prices, come from SeatGeek. Their client ID is free: sign in at seatgeek.com/account/develop, create an app, and paste the client ID into settings. It stays in this browser.</p><div class="acts"><button class="btn primary" data-do="settings" type="button">Open settings</button></div></div>`;
+    list.innerHTML = `<div class="empty"><h3>Shows need a SeatGeek client ID</h3><p>Broadway, theater, comedy and concert listings, with prices, come from SeatGeek. Their client ID is free: sign in at seatgeek.com/account/develop, create an app, and paste the client ID into settings. It stays in this browser.</p><div class="acts"><button class="btn primary" data-do="settings" type="button">Open settings</button></div></div>`;
     return;
   }
   if (!games.length) {
@@ -707,7 +758,7 @@ function render() {
   }
 
   const shown = games.filter(passes);
-  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${s === 'launch' ? (n === 1 ? 'rocket launch' : 'rocket launches') : SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
+  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${s === 'launch' ? (n === 1 ? 'rocket launch' : 'rocket launches') : s === 'concert' ? (n === 1 ? 'concert' : 'concerts') : SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
   const events = shown.filter(g => g.title).length;
   const what = !events ? (shown.length === 1 ? 'game' : 'games') : events === shown.length ? (shown.length === 1 ? 'event' : 'events') : 'games and events';
   count.innerHTML = `<strong>${shown.length} ${what}</strong>, ${esc(range)}${bySport && activeSports().length > 1 ? ` <span class="muted">(${bySport})</span>` : ''}`;
@@ -747,7 +798,7 @@ function render() {
   foot.innerHTML = `<p>Land-by times allow ${DEPLANE} minutes to get off the plane, the transit ride, and ${spare(prefs.cushion)} to spare before the start; change the spare time in Trip settings.</p>
     <p>Best overall ranks games by weather, the airport-to-venue ride${prefs.home ? ' and how easy the flight is' : ''}. Weather looks at the hours you would be in your seat: a feels-like temperature between ${deg(65)} and ${deg(82)}, the highest rain chance, wind and storms. The temperature filters use either the actual or the feels-like temperature at the start, as you choose. Indoor and roofed venues are mostly shielded from it.</p>
     <p>Transit times are estimates without checked bags, written by hand; service thins out late, so check the last train before a night game. All times are local to the venue.</p>
-    ${prefs.tab === 'events' || games.some(g => g.launch || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater and comedy listings and prices come from SeatGeek.</p>` : ''}
+    ${prefs.tab === 'events' || games.some(g => g.launch || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater, comedy and concert listings and prices come from SeatGeek; concerts at amphitheaters, stadiums and parks get the weather.</p>` : ''}
     <p>Schedules from MLB, the NHL and ESPN${upd ? ` (NHL refreshed ${new Date(upd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, weather from Open-Meteo${hasPrices() ? `, prices from ${[...new Set(games.filter(g => g.price != null).map(g => g.priceSrc || 'SeatGeek'))].join(' and ')}` : ''}. College basketball covers Division I. ESPN lists only some college baseball games.</p>`;
 }
 
@@ -793,7 +844,7 @@ const fmtMin = m => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}
 // Long lists start with the first 40 games; "Show more" adds 40 at a time
 const PAGE = 40;
 let listLimit = PAGE;
-function setAnchor(s) { if (s) { anchor = s; open.clear(); listLimit = PAGE; load(); } }
+function setAnchor(s) { if (s) { anchor = s; open.clear(); focusId = null; listLimit = PAGE; load(); } }
 // On the Favorites tab an unstarred game leaves the list; elsewhere only its star changes
 function favChanged() { store(); if (prefs.tab === 'fav') { games = games.filter(isFavGame); refilter(); } else render(); }
 function openFavs() {
@@ -884,6 +935,8 @@ function act(el) {
   const row = el.closest('.game'), g = row && games.find(x => x.id === row.dataset.id);
   switch (el.dataset.do) {
     case 'map-clear': mapPick = null; render(); break;
+    case 'share': if (g) shareGame(g, row); break;
+    case 'ics': if (g) downloadIcs(g); break;
     case 'watch': if (g) {
       if (watchOf(g)) prefs.watch = prefs.watch.filter(w => w.id !== g.id);
       else if (g.price != null) prefs.watch.push({ id: g.id, sport: g.sport, date: g.date, title: g.title || `${g.away.name} at ${g.home.name}`, venue: g.venue, price: g.price, src: g.priceSrc || 'Vivid Seats', at: Date.now() });
@@ -947,7 +1000,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=23')
+  airportLoad ||= fetch('data/airports.json?v=24')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
@@ -1066,6 +1119,15 @@ $('tripForm').addEventListener('submit', e => {
   else { rescore(); render(); attachFlights(games, prefs).then(rescoreGently).then(done => { if (done) { flightsDone = true; render(); } }); }
 });
 
-const jump = new URLSearchParams(location.search).get('date');
+const params = new URLSearchParams(location.search);
+const jump = params.get('date');
 if (/^\d{4}-\d{2}-\d{2}$/.test(jump || '')) anchor = jump;
+// A shared link opens one event: its tab and sport are switched on, and it shows even if a filter would hide it
+let focusId = params.get('game') || null;
+const focusSport = params.get('sport');
+if (focusId && ALL_SPORTS.includes(focusSport)) {
+  prefs.tab = Object.keys(TABS).find(t => TABS[t].some(([k]) => k === focusSport)) || prefs.tab;
+  if (!prefs.sports.includes(focusSport)) prefs.sports = [...prefs.sports, focusSport];
+  open.add(focusId);
+}
 load();

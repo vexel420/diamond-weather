@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=23';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=24';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -250,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=23').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=24').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -461,8 +461,10 @@ export const launchUpdated = () => launchDb?.updated || null;
 // ───────── Broadway, theater and stand-up comedy, from SeatGeek with the user's own client ID ─────────
 // Each kind is a SeatGeek category, found by name so a renamed or renumbered category still matches.
 const SG = 'https://api.seatgeek.com/2';
-const SHOW_KIND = { broadway: /broadway/i, theater: /^theat(er|re)$/i, comedy: /comedy/i };
-const PLACE = { broadway: 'theater', theater: 'theater', comedy: 'venue' };
+const SHOW_KIND = { broadway: /broadway/i, theater: /^theat(er|re)$/i, comedy: /comedy/i, concert: /^concerts?$/i };
+const PLACE = { broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
+// concerts at these are open to the sky, so the weather counts
+const OPEN_AIR = /amphithea|stadium|field|park\b|bowl\b|pavilion|festival|fairground|grounds|lawn|beach|green\b/i;
 let sgTax = null;
 async function showCategories(key) {
   sgTax ||= getJSON(`${SG}/taxonomies?client_id=${encodeURIComponent(key)}&per_page=500`, 15000).then(d => d.taxonomies || [])
@@ -503,7 +505,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=23').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=24').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -533,7 +535,7 @@ export async function loadShows(kind, start, end, key) {
       status: '', label: kind === 'broadway' && v.city !== 'New York' ? 'Touring' : '',
       title: e.short_title || e.title, major: (e.score || 0) >= 0.7,
       away: null, home: null, venue: v.name || 'Venue not listed', venueKey: `s${v.id}`, city, tz: v.timezone,
-      lat: loc.lat, lon: loc.lon, info, indoor: true, roof: '', hours: 2.5, note: '', affiliate: '', teamLink: null,
+      lat: loc.lat, lon: loc.lon, info, indoor: !(kind === 'concert' && OPEN_AIR.test(v.name || '')), roof: '', hours: kind === 'concert' ? 3 : 2.5, note: '', affiliate: '', teamLink: null,
       price: p != null ? Math.round(p) : null, priceSrc: 'SeatGeek', sgUrl: e.url || null, show: { score: e.score || 0, performers: (e.performers || []).map(x => x.name).slice(0, 3) }
     });
   }
@@ -790,7 +792,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=23').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=24').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };

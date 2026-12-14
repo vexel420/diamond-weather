@@ -5,9 +5,11 @@ Three tabs, plus Favorites:
 
 - **Professional:** MLB, Triple-A, NHL, NBA, NFL, MLS, WNBA, NWSL, golf (PGA Tour, LPGA), tennis (ATP, WTA) and racing (F1, NASCAR Cup, IndyCar).
 - **College:** FBS and FCS football, men's and women's Division I basketball, men's hockey and baseball, with a conference filter.
-- **Events:** rocket launches, Broadway, theater and stand-up comedy.
+- **Events:** rocket launches, Broadway, theater, stand-up comedy and concerts.
 
 Show the results as a list or on a map (Leaflet with OpenStreetMap tiles, loaded the first time you open the map): pins are colored by the overall rating, and tapping one shows what's on there.
+
+Every event's details have **Share link** (opens the site straight to that event, even for someone with that sport turned off) and **Add to calendar** (a calendar file with the event and the best flights there and back, plus the other options).
 
 A static site: no build step and no server. Open `index.html` through any web server, or publish the folder with GitHub Pages.
 
@@ -24,7 +26,7 @@ A static site: no build step and no server. Open `index.html` through any web se
 | NHL schedule | NHL schedule service | The NHL does not allow requests from web pages, so `scripts/build-nhl.mjs` saves it to `data/nhl.json`. A GitHub Action refreshes it daily. |
 | Weather | Open-Meteo | Hourly forecast with feels-like temperature, up to 16 days out. Beyond that, what is typical for the week over the past three years. Indoor games skip the forecast to stay within Open-Meteo's free limits. |
 | Rocket launches | The Space Devs' Launch Library 2 (free, no key) | `scripts/build-launches.mjs` saves upcoming launches to `data/launches.json` every six hours (`.github/workflows/launches.yml`). Only launches with a set date are listed, from sites the public can travel to; launches known only to the hour or day show as "Time to be announced". Viewing notes for the Space Coast, Vandenberg, Starbase and Wallops are in the script. Watching is free, so the price filter never hides a launch. |
-| Broadway, theater and comedy | SeatGeek | Loaded in the browser with your own free SeatGeek client ID (Trip settings), with prices. Without one, the Events tab says so and still shows launches. Shows near an arena with transit notes reuse those notes plus the walk; others get their nearest airports. |
+| Broadway, theater, comedy and concerts | SeatGeek | Loaded in the browser with your own free SeatGeek client ID (Trip settings), with prices. Without one, the Events tab says so and still shows launches. Shows near an arena with transit notes reuse those notes plus the walk; others get their nearest airports. |
 | Ticket prices | SeatGeek | Needs a free client ID, entered in Trip settings. Stored only in the browser. |
 | Transit notes | `js/data.js` | Written by hand for MLB, Triple-A, NHL, NBA and NFL venues, and for about 90 college venues with real transit (`VENUE_NOTES`, by ESPN venue id). Every other venue gets its nearest airports and a drive estimate. Edit this file to correct a route. |
 | Flight schedules | US Department of Transportation (BTS on-time records) | `scripts/build-flights.py` reads the newest monthly file of every domestic flight the large US airlines flew and saves each airport's departures and arrivals to `data/flights/`. Refreshed weekly; the month is shown on the site. |
