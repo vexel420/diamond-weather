@@ -374,3 +374,6 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   .two { grid-template-columns: 1fr; }
 }
 .row .hint { font-weight: 400; }
+
+/* offline note */
+.offline { background: var(--warn-wash); color: var(--ink); font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }

@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=25';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=26';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor
-} from './core.js?v=25';
+} from './core.js?v=26';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -318,10 +318,13 @@ document.addEventListener('load', e => {
   const fit = logoFit.get(src);
   if (fit) { img.parentElement.style.cssText = fit.box; img.style.cssText = fit.img; }
 }, true);
+// ESPN's logos are 500px squares, about 60 KB each; its image resizer sends a 96px copy of about 4 KB
+const ESPN_LOGO = /^https:\/\/a\.espncdn\.com(\/i\/teamlogos\/[^?]+\.png)$/;
+const smallLogo = url => { const m = ESPN_LOGO.exec(url); return m ? `https://a.espncdn.com/combiner/i?img=${m[1]}&h=96&w=96` : url; };
 function teamHTML(t) {
   if (!t.logo) return `<span class="t">${esc(t.short)}</span>`;
-  const fit = logoFit.get(t.logo);
-  return `<span class="t"><span class="logo"${fit ? ` style="${fit.box}"` : ''}><img src="${esc(t.logo)}" alt=""${LOGO_CORS.test(t.logo) ? ' crossorigin="anonymous"' : ''}${fit ? ` style="${fit.img}"` : ''} loading="lazy" onerror="this.parentNode.remove()"></span>${esc(t.short)}</span>`;
+  const src = smallLogo(t.logo), fit = logoFit.get(src);
+  return `<span class="t"><span class="logo"${fit ? ` style="${fit.box}"` : ''}><img src="${esc(src)}" alt=""${LOGO_CORS.test(src) ? ' crossorigin="anonymous"' : ''}${fit ? ` style="${fit.img}"` : ''} loading="lazy"${src !== t.logo ? ` data-full="${esc(t.logo)}"` : ''} onerror="if(this.dataset.full){this.src=this.dataset.full;this.removeAttribute('data-full')}else this.parentNode.remove()"></span>${esc(t.short)}</span>`;
 }
 
 function dailyHTML(g) {
@@ -486,6 +489,22 @@ function shareUrl(g) {
   u.searchParams.set('date', g.date); u.searchParams.set('game', g.id); u.searchParams.set('sport', g.sport);
   return u.toString();
 }
+// A prefilled GitHub issue that names the event, so testers only describe what looks wrong
+const REPO = 'https://github.com/vexel420/diamond-weather';
+function reportUrl(g) {
+  const title = g.title || `${g.away?.name} at ${g.home?.name}`;
+  const lines = [
+    '**What looks wrong?**', '', '', '**What did you expect?**', '', '', '---',
+    `Event: ${title}`, `Date: ${g.date}${g.tbd ? ' (time not confirmed)' : ''}`, `Kind: ${SPORT_NAME[g.sport] || g.sport}`,
+    `Place: ${[g.venue, g.city].filter(Boolean).join(', ')}`,
+    prefs.home ? `Home airport: ${prefs.home}` : null, `Link: ${shareUrl(g)}`,
+    `Screen: ${innerWidth}px wide, ${/iPhone|iPad|Android/.test(navigator.userAgent) ? 'phone or tablet' : 'computer'}`
+  ].filter(s => s !== null);
+  const u = new URL(REPO + '/issues/new');
+  u.searchParams.set('title', `Problem: ${title}, ${g.date}`);
+  u.searchParams.set('body', lines.join('\n'));
+  return u.toString();
+}
 async function shareGame(g, row) {
   const url = shareUrl(g), title = g.title || `${g.away.name} at ${g.home.name}`;
   const say = t => { const m = row.querySelector('[data-share-msg]'); if (m) m.textContent = t; };
@@ -560,6 +579,7 @@ function cardHTML(g, rank, showDate) {
             <button class="btn ghost" data-do="ics" type="button">Add to calendar</button>
             <span class="muted" data-share-msg aria-live="polite"></span>
           </div>
+          <p class="hint" style="margin-top:10px">Something wrong here? <a href="${esc(reportUrl(g))}" target="_blank" rel="noopener">Report a problem</a> (opens GitHub, needs a free account).</p>
         </div>
         <div class="block"><h4>Favorites</h4>
           <div class="acts stars">
@@ -1010,7 +1030,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=25')
+  airportLoad ||= fetch('data/airports.json?v=26')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
@@ -1140,4 +1160,17 @@ if (focusId && ALL_SPORTS.includes(focusSport)) {
   if (!prefs.sports.includes(focusSport)) prefs.sports = [...prefs.sports, focusSport];
   open.add(focusId);
 }
+// Works offline from the home screen: sw.js keeps a copy of the page and the last data it loaded
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+    // the files this visit already loaded, so the first visit is enough to open offline next time
+    const seen = performance.getEntriesByType('resource').map(e => e.name).concat(location.href.split('#')[0]);
+    reg.active?.postMessage({ keep: seen });
+  }).catch(() => {});
+}
+const offlineBar = $('offline');
+const showOnline = () => { if (offlineBar) offlineBar.hidden = navigator.onLine; };
+addEventListener('online', () => { showOnline(); load(); });
+addEventListener('offline', showOnline);
+showOnline();
 load();

@@ -17,7 +17,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=25">
+<link rel="stylesheet" href="css/styles.css?v=26">
+<link rel="modulepreload" href="js/app.js?v=26">
+<link rel="modulepreload" href="js/core.js?v=26">
+<link rel="modulepreload" href="js/data.js?v=26">
 </head>
 <body>
 <header class="top">
@@ -32,6 +35,8 @@
     </button>
   </div>
 </header>
+
+<div class="offline" id="offline" role="status" hidden><div class="wrap">You're offline. Showing what was saved the last time this page loaded; weather and flights may be out of date.</div></div>
 
 <main class="wrap">
   <section class="intro">
@@ -222,6 +227,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=25"></script>
+<script type="module" src="js/app.js?v=26"></script>
 </body>
 </html>

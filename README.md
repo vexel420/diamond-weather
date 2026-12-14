@@ -89,6 +89,12 @@ To turn it on:
 
 Settings never go in the repository's files: the variable and secrets are private to the repository's owner.
 
+## Feedback, offline use and load speed
+
+- Every event card ends with **Report a problem**. It opens a new GitHub issue with the event, date, place, the tester's home airport and a link back to the card already filled in; the tester only says what looks wrong. Testers need a free GitHub account.
+- `sw.js` lets the page open with no signal, for example from the home screen on a plane. The page, scripts and data are fetched from the network first, and the saved copy is used if the network fails or takes more than 6 seconds. Logos and fonts are used from the saved copy. A note at the top says when the page is offline. Ticket prices and live flight checks, which carry keys, are never saved. Offline, only dates the page already loaded have games.
+- Team logos come from ESPN's image resizer at 96 px (about 4 KB each instead of about 60 KB), which cut the first load from about 1.7 MB to 0.7 MB. If a resized logo fails, the page falls back to the full one.
+
 ## Publish with GitHub Pages
 
 1. Push this folder to a GitHub repository.
@@ -99,6 +105,7 @@ Settings never go in the repository's files: the variable and secrets are privat
 
 Browsers hold on to old copies of the scripts. When you change anything in `js/`, `css/` or `data/airports.json`,
 raise the `?v=` number in `index.html`, `js/app.js` and `js/core.js` (it must be the same number everywhere).
+The offline copy follows the same numbers, so a raised number also refreshes it. If you change `sw.js` itself, raise `CACHE` in it.
 
 ## Run locally
 
