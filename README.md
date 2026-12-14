@@ -60,6 +60,28 @@ outside the US), usually 4 calls of 2 units each, and replans the trip from them
 12 hours. The key is stored only in that browser, never in this repository. Free AeroDataBox plans are for personal
 use, so before other people use the live check, move to a paid plan or a server that holds the key.
 
+## Alerts: weekly digest and price drops
+
+`.github/workflows/alerts.yml` runs `scripts/alerts.mjs`, which uses the site's own planning code:
+
+- **Mondays, about 7 AM Eastern:** the best day trips from your home airport for the next two weeks (from your
+  favorites if you have any), trips that need a night away, and a plan for the next weekend. Posted as a GitHub issue
+  that mentions you, so GitHub emails you and the GitHub app can notify your phone. Last week's digest is closed.
+- **Daily:** price checks on games you watch (the "Watch price" button on a game's tickets). It tells you once a price
+  is at least $5 or 10% under what it was when you started watching, and again only if it keeps falling.
+
+To turn it on:
+
+1. In the site, open Trip settings and tap **Copy alert settings**.
+2. On GitHub, in this repository: Settings, Secrets and variables, Actions, Variables tab, **New repository variable**
+   named `ALERTS`. Paste and save. Copy and update it again after changing favorites or watching a price.
+3. Optional, phone push without GitHub: tap **Make a private topic** in Trip settings, subscribe to it in the free ntfy
+   app, and add it as a repository **secret** named `NTFY_TOPIC`.
+4. Optional: add your SeatGeek client ID as a secret named `SEATGEEK_CLIENT_ID` for SeatGeek prices and shows.
+5. To try it now: Actions, Trip alerts, Run workflow.
+
+Settings never go in the repository's files: the variable and secrets are private to the repository's owner.
+
 ## Publish with GitHub Pages
 
 1. Push this folder to a GitHub repository.

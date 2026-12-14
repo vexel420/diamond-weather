@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=22';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=23';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst
-} from './core.js?v=22';
+} from './core.js?v=23';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,7 +30,7 @@ const POWER = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'Big East'];
 // ───────── State ─────────
 const DEFAULTS = {
   sports: ALL_SPORTS, knownSports: ALL_SPORTS, tab: 'pro', confs: [], span: 3, sort: 'best',
-  minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false, favLeagues: [], favTeams: [],
+  minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false, favLeagues: [], favTeams: [], watch: [], ntfy: '',
   home: '', airlines: [], stops: true, view: 'list', earliest: 360, cushion: 45, sgKey: '', adbKey: ''
 };
 let prefs = { ...DEFAULTS };
@@ -53,6 +53,8 @@ try {
   if (prefs.airline && !prefs.airlines.length) prefs.airlines = [prefs.airline];
   delete prefs.airline; delete prefs.latest;
   if (prefs.tempBasis === 'both') prefs.tempBasis = 'actual';
+  if (!Array.isArray(prefs.watch)) prefs.watch = [];
+  prefs.watch = prefs.watch.filter(w => w.date >= addDays(todayStr(), -1));   // games that have been played drop off
   if (prefs.home === 'PBI') { prefs.home = 'DJT'; prefs.homeLabel = (prefs.homeLabel || '').replace('PBI', 'DJT'); }   // Palm Beach's airport code changed
   prefs.v = 3;
 } catch { /* storage unavailable: run with defaults */ }
@@ -461,6 +463,7 @@ function launchHTML(g, isSaved) {
     </div></div>`;
 }
 
+const watchOf = g => prefs.watch.find(w => w.id === g.id);
 function cardHTML(g, rank, showDate) {
   const isOpen = open.has(g.id), isSaved = saved.has(g.venueKey);
   const off = /postponed|cancel|suspended/i.test(g.status);
@@ -471,6 +474,8 @@ function cardHTML(g, rank, showDate) {
   if (g.label) tags.push(`<span class="tag">${esc(g.label)}</span>`);
   if (g.major) tags.push('<span class="tag">Major</span>');
   if (g.confGame) tags.push(`<span class="tag">${esc(g.confGame)}</span>`);
+  const w = watchOf(g);
+  if (w && g.price != null && g.price !== w.price) tags.push(`<span class="tag ${g.price < w.price ? 'down' : 'up'}">${g.price < w.price ? '▼' : '▲'} $${Math.abs(g.price - w.price)} since watching</span>`);
   if (g.status && !/^(scheduled|pre-game|warmup)$/i.test(g.status)) tags.push(`<span class="tag${off ? ' alert' : ''}">${esc(g.status)}</span>`);
   const dayWord = g.allDay ? (g.sport === 'golf' && g.days.length === 4 ? `Round ${g.dayIndex} of 4` : g.multiDay ? `Day ${g.dayIndex} of ${g.days.length}` : 'All day') : '';
   const when = g.allDay ? `${showDate ? `<b>${shortDate(g.date)}</b>` : ''}<b>${dayWord}</b>` : `${showDate ? `<b>${shortDate(g.date)}</b>` : ''}<b>${g.tbd ? (g.timeLost ? `${startWord(g)[0].toUpperCase()}${startWord(g).slice(1)} time unavailable` : 'Time to be announced') : clock(g.start, g.tz, true)}</b>`;
@@ -485,11 +490,13 @@ function cardHTML(g, rank, showDate) {
         <div class="block"><h4>Airport to the ${PLACE_WORD[g.sport] || 'venue'}</h4>${routesHTML(g)}</div>
         ${g.launch ? launchHTML(g, isSaved) : `<div class="block"><h4>Tickets${g.price != null ? `, from $${g.price} on ${esc(g.priceSrc || 'SeatGeek')}` : ''}</h4>
           ${g.note ? `<p class="hint" style="margin-bottom:10px">${esc(g.note)}</p>` : ''}
+          ${w ? `<p class="hint" style="margin-bottom:10px">Watching since ${esc(new Date(w.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}, when it was $${w.price}. Copy your alert settings again (Trip settings) so the daily check knows.</p>` : ''}
           <div class="acts">
             ${t.vivid ? `<a class="btn ${g.priceSrc === 'Vivid Seats' ? 'accent' : 'ghost'}" href="${esc(t.vivid)}" target="_blank" rel="noopener">Vivid Seats</a>` : ''}
             <a class="btn ${g.priceSrc === 'Vivid Seats' ? 'ghost' : 'accent'}" href="${esc(t.seatgeek)}" target="_blank" rel="noopener">SeatGeek</a>
             <a class="btn ghost" href="${esc(t.stubhub)}" target="_blank" rel="noopener">StubHub</a>
             ${t.team ? `<a class="btn ghost" href="${esc(t.team)}" target="_blank" rel="noopener">Team box office</a>` : ''}
+            ${g.price != null || w ? `<button class="btn ghost" data-do="watch" aria-pressed="${!!w}" type="button">${w ? '★ Watching price' : '☆ Watch price'}</button>` : ''}
             <button class="btn ghost save" data-do="save" aria-pressed="${isSaved}" type="button">${isSaved ? 'Saved venue' : 'Save venue'}</button>
           </div>
         </div>`}
@@ -877,6 +884,11 @@ function act(el) {
   const row = el.closest('.game'), g = row && games.find(x => x.id === row.dataset.id);
   switch (el.dataset.do) {
     case 'map-clear': mapPick = null; render(); break;
+    case 'watch': if (g) {
+      if (watchOf(g)) prefs.watch = prefs.watch.filter(w => w.id !== g.id);
+      else if (g.price != null) prefs.watch.push({ id: g.id, sport: g.sport, date: g.date, title: g.title || `${g.away.name} at ${g.home.name}`, venue: g.venue, price: g.price, src: g.priceSrc || 'Vivid Seats', at: Date.now() });
+      store(); render();
+    } break;
     case 'wk-find': findWeekends(); break;
     case 'wk-go': {
       const id = el.dataset.gid;
@@ -935,7 +947,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=22')
+  airportLoad ||= fetch('data/airports.json?v=23')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
@@ -993,10 +1005,32 @@ function openSettings() {
   $('homeClear').hidden = !prefs.home; $('homeList').hidden = true; $('homeMsg').hidden = true;
   document.querySelectorAll('#airlineOpts input').forEach(i => { i.checked = prefs.airlines.includes(i.value); });
   $('earliestIn').value = prefs.earliest; $('cushionIn').value = prefs.cushion; $('sgIn').value = prefs.sgKey; $('adbIn').value = prefs.adbKey;
+  $('ntfyOut').value = prefs.ntfy || ''; $('copyAlertsOut').textContent = '';
   dlg.showModal();
   loadAirports().then(showMatches).catch(() => homeError("The airport list didn't load. Check your connection, then close and reopen settings."));
 }
 $('tripBtn').onclick = openSettings;
+// What the alert job needs, for the ALERTS repository variable. Keys never go in it: they are separate secrets.
+function alertSettings() {
+  return JSON.stringify({
+    v: 1, site: location.origin + location.pathname.replace(/index\.html$/, ''), days: 14,
+    home: prefs.home, homeInfo: prefs.home ? AIRPORTS[prefs.home] : null, airlines: prefs.airlines, stops: prefs.stops, earliest: prefs.earliest, cushion: prefs.cushion,
+    units: prefs.units, transitOk: prefs.transitOk, sports: prefs.sports, favLeagues: prefs.favLeagues, favTeams: prefs.favTeams,
+    watch: prefs.watch.map(({ id, sport, date, title, venue, price, src }) => ({ id, sport, date, title, venue, price, src }))
+  });
+}
+$('copyAlerts').onclick = async () => {
+  const text = alertSettings(), out = $('copyAlertsOut');
+  if (!prefs.home) { out.textContent = 'Set your home airport first.'; return; }
+  try { await navigator.clipboard.writeText(text); out.textContent = `Copied${prefs.watch.length ? `, with ${prefs.watch.length} watched game${prefs.watch.length === 1 ? '' : 's'}` : ''}.`; }
+  catch { prompt('Copy these settings:', text); }
+};
+$('ntfyNew').onclick = () => {
+  if (prefs.ntfy && !confirm('Make a new topic? Your phone stops getting alerts until you subscribe to the new one and update the secret.')) return;
+  const abc = 'abcdefghijklmnopqrstuvwxyz234567', r = crypto.getRandomValues(new Uint8Array(20));
+  prefs.ntfy = 'dw-' + [...r].map(x => abc[x % 32]).join('');
+  $('ntfyOut').value = prefs.ntfy; store();
+};
 $('homeIn').addEventListener('input', () => { pick = null; $('homeMsg').hidden = true; showMatches(); });
 $('homeIn').addEventListener('focus', e => { if (pick) e.target.select(); });
 $('homeIn').addEventListener('keydown', e => {

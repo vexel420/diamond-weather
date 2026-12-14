@@ -1,0 +1,65 @@
+name: Trip alerts
+# The weekly digest (Mondays about 7 AM Eastern) and the daily price check on watched games.
+# Turn on by adding a repository variable ALERTS, copied from the site's Trip settings.
+# Optional secrets: NTFY_TOPIC (phone push through ntfy) and SEATGEEK_CLIENT_ID (SeatGeek prices and shows).
+on:
+  schedule:
+    - cron: '7 12 * * 1'
+    - cron: '41 14 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to run
+        type: choice
+        options: [digest, prices]
+        default: digest
+permissions:
+  contents: read
+  issues: write
+concurrency: alerts
+jobs:
+  alerts:
+    if: vars.ALERTS != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: alert-state
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+      - name: Find trips and price drops
+        env:
+          ALERTS: ${{ vars.ALERTS }}
+          SEATGEEK_CLIENT_ID: ${{ secrets.SEATGEEK_CLIENT_ID }}
+          OWNER: ${{ github.repository_owner }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '7 12 * * 1' && 'digest' || 'prices') }}
+        run: node scripts/alerts.mjs "$MODE"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: alert-state
+          key: alert-state-${{ github.run_id }}
+      - name: Post to GitHub and the phone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '7 12 * * 1' && 'digest' || 'prices') }}
+        run: |
+          [ -f alert-out/body.md ] || { echo "Nothing to send."; exit 0; }
+          label=$([ "$MODE" = digest ] && echo trip-digest || echo price-drop)
+          gh label create "$label" --color 1647e8 --description "Diamond Weather alerts" --force >/dev/null
+          # one digest open at a time: close last week's
+          if [ "$MODE" = digest ]; then
+            for n in $(gh issue list --label "$label" --state open --json number --jq '.[].number'); do gh issue close "$n" --reason completed >/dev/null; done
+          fi
+          url=$(gh issue create --title "$(cat alert-out/title.txt)" --body-file alert-out/body.md --label "$label")
+          echo "Posted $url"
+          if [ -n "$NTFY_TOPIC" ]; then
+            jq -n --arg topic "$NTFY_TOPIC" --rawfile msg alert-out/push.txt --rawfile title alert-out/title.txt --arg click "$url" \
+              '{topic: $topic, title: $title, message: $msg, click: $click, tags: ["airplane"]}' \
+              | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- https://ntfy.sh/ >/dev/null && echo "Pushed to the phone"
+          fi

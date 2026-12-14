@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=22">
+<link rel="stylesheet" href="css/styles.css?v=23">
 </head>
 <body>
 <header class="top">
@@ -205,6 +205,16 @@
       <input class="field" id="sgIn" placeholder="Paste your client ID" autocomplete="off" spellcheck="false">
     </label>
     <p class="hint">Free from <a href="https://seatgeek.com/account/develop" target="_blank" rel="noopener">seatgeek.com/account/develop</a>. Without it, each game still links to its listings.</p>
+    <hr>
+    <div class="row"><span>Weekly digest and price alerts</span>
+      <p class="hint">Every Monday a GitHub job posts the best day trips for the next two weeks as an issue in this site's repository, and each day it checks the prices of games you watch. GitHub emails you, and the GitHub app can send them to your phone. Your settings stay private: they go in a repository variable, not in the site's code.</p>
+      <div class="acts"><button class="btn ghost" type="button" id="copyAlerts">Copy alert settings</button><span class="muted" id="copyAlertsOut" aria-live="polite"></span></div>
+      <p class="hint">Then on GitHub: the repository's Settings, Secrets and variables, Actions, the Variables tab, New repository variable. Name it <code>ALERTS</code>, paste, and save. Copy and update it again after you change favorites or watch a price.</p>
+    </div>
+    <div class="row"><span>Phone push, optional</span>
+      <div class="acts"><button class="btn ghost" type="button" id="ntfyNew">Make a private topic</button><input class="field" id="ntfyOut" readonly placeholder="No topic yet" aria-label="Your ntfy topic"></div>
+      <p class="hint">For alerts without GitHub: install the free ntfy app, subscribe to this topic, and save it on GitHub as a repository secret (the Secrets tab) named <code>NTFY_TOPIC</code>. Anyone who knows the name can read it, so keep it to yourself.</p>
+    </div>
     <div class="dlg-foot">
       <button class="btn quiet" value="cancel" type="submit">Cancel</button>
       <button class="btn primary" value="save" type="submit">Save settings</button>
@@ -212,6 +222,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=22"></script>
+<script type="module" src="js/app.js?v=23"></script>
 </body>
 </html>
