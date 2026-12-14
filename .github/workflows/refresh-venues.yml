@@ -13,7 +13,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: python3 scripts/build-flights.py
+      # the DOT's site is sometimes down: then keep last week's schedules and refresh everything else
+      - id: flights
+        run: python3 scripts/build-flights.py
+        continue-on-error: true
+      - if: steps.flights.outcome == 'failure'
+        run: git checkout -- data/flights && git clean -fdq data/flights
       # every airport in the schedules and routes gets a row, so venues and events can point at it
       - run: pip install airportsdata && python3 scripts/fill-airports.py
       - run: node scripts/build-venues.mjs
