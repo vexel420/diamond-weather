@@ -309,7 +309,7 @@ h3.group small { font-size: 13.5px; font-weight: 450; color: var(--faint); lette
 .foot { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 13px; color: var(--sub); max-width: 80ch; }
 
 /* ── Dialog ── */
-dialog { border: 0; border-radius: 18px; padding: 0; max-height: calc(100dvh - 24px); overflow-y: auto; width: min(520px, calc(100vw - 24px)); box-shadow: 0 24px 80px -20px rgba(11, 14, 20, .45); color: var(--ink); }
+dialog { margin: auto; border: 0; border-radius: 18px; padding: 0; max-height: calc(100dvh - 24px); overflow-y: auto; width: min(520px, calc(100vw - 24px)); box-shadow: 0 24px 80px -20px rgba(11, 14, 20, .45); color: var(--ink); }
 dialog::backdrop { background: rgba(11, 14, 20, .38); backdrop-filter: blur(3px); }
 dialog form { padding: 22px; display: grid; gap: 14px; }
 .dlg-head { display: flex; justify-content: space-between; align-items: center; }
@@ -377,3 +377,37 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
 /* offline note */
 .offline { background: var(--warn-wash); color: var(--ink); font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+
+/* getting home, leave-by times and storms on the way */
+.itins .when .leave { flex-basis: 100%; color: var(--ink); font-weight: 600; }
+.gethome { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.45; background: var(--wash); }
+.gethome.good { background: var(--good-wash); } .gethome.good b { color: var(--good); }
+.gethome.fair { background: var(--warn-wash); } .gethome.fair b { color: var(--warn); }
+.gethome.risky { background: var(--bad-wash); } .gethome.risky b { color: var(--bad); }
+.storms { margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--bad-wash); font-size: 14px; line-height: 1.45; }
+.storms ul { margin: 0 0 6px; padding: 0; gap: 4px; }
+.storms li { color: var(--ink); font-weight: 500; }
+.storms li::before { background: var(--bad); }
+.storms .hint { color: var(--ink); }
+/* buy now or after you have a seat */
+.buy { font-size: 14px; line-height: 1.45; margin-bottom: 10px; }
+.buy.plenty b { color: var(--good); } .buy.some b { color: var(--warn); } .buy.few b, .buy.none b { color: var(--bad); }
+/* venue checklist */
+.tag.been { background: var(--good-wash); color: var(--good); }
+.pin.been::after { content: '✓'; position: absolute; right: -6px; top: -6px; width: 15px; height: 15px; border-radius: 50%; background: #fff; color: var(--good); font-size: 11px; line-height: 15px; text-align: center; font-weight: 700; box-shadow: 0 0 0 1px var(--line-strong); }
+.pin { position: relative; }
+dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
+.vl { display: grid; gap: 8px; padding-top: 6px; }
+.vl + .vl { border-top: 1px solid var(--line); padding-top: 14px; }
+.vl h3 { font-size: 16px; font-weight: 650; display: flex; justify-content: space-between; gap: 10px; }
+.vl h3 small { font-size: 13px; color: var(--sub); font-weight: 500; }
+.meter { height: 6px; border-radius: 6px; background: var(--wash); overflow: hidden; }
+.meter span { display: block; height: 100%; width: 0; background: var(--good); border-radius: 6px; transition: width .2s; }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.vchip { display: flex; gap: 8px; align-items: flex-start; text-align: left; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; min-height: 44px; }
+.vchip b { display: block; font-size: 13.5px; font-weight: 600; }
+.vchip small { display: block; font-size: 12px; color: var(--sub); }
+.vchip .ck { flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--line-strong); font-size: 12px; line-height: 15px; text-align: center; color: #fff; margin-top: 1px; }
+.vchip[aria-pressed=true] { border-color: var(--good); background: var(--good-wash); }
+.vchip[aria-pressed=true] .ck { background: var(--good); border-color: var(--good); }
+#checklistBtn { justify-self: start; }

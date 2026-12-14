@@ -29,6 +29,8 @@ const prefs = {
   cushion: settings.cushion ?? 45, units: settings.units || 'F', transitOk: settings.transitOk || [1, 2, 3, 4]
 };
 if (!AIRPORTS[prefs.home] && Array.isArray(settings.homeInfo)) AIRPORTS[prefs.home] = settings.homeInfo;
+// other home airports the trips can start from
+prefs.also = (Array.isArray(settings.also) ? settings.also : []).filter(a => a?.code && (AIRPORTS[a.code] || (Array.isArray(a.info) && (AIRPORTS[a.code] = a.info)))).slice(0, 2);
 const site = settings.site || '';
 const sgKey = process.env.SEATGEEK_CLIENT_ID || '';
 const ESPN_SPORTS = ['nba', 'nfl', 'mls', 'wnba', 'nwsl', 'cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase'];
@@ -63,10 +65,17 @@ const best = list => list?.length ? list.slice().sort(C.bestFirst)[0] : null;
 function line(g) {
   const t = g.trip, bits = [];
   if (t?.kind === 'local') bits.push('home game, no flight');
-  else if (t) bits.push(`${C.TRIP_LABEL[t.kind]}: out ${flight(best(t.out))}${t.out.length > 1 ? ` (+${t.out.length - 1})` : ''}, home ${flight(best(t.back))}${t.back.length > 1 ? ` (+${t.back.length - 1})` : ''}`);
+  else if (t) {
+    const leave = t.kind === 'early' && t.back.length ? `, leave by ${C.clock(C.leaveBy(t.back.at(-1).dep, t.mins), g.tz)}` : '';
+    bits.push(`${C.TRIP_LABEL[t.kind]}${t.from && t.from !== prefs.home ? ` from ${t.from}` : ''}: out ${flight(best(t.out))}${t.out.length > 1 ? ` (+${t.out.length - 1})` : ''}, home ${flight(best(t.back))}${t.back.length > 1 ? ` (+${t.back.length - 1})` : ''}${leave}`);
+    if (t.getHome && ['day', 'red', 'early'].includes(t.kind)) bits.push(`getting home: ${t.getHome.label}`);
+    for (const x of t.storms || []) bits.push(`⚠ ${{ storm: 'thunderstorms', ice: 'freezing rain', snow: 'heavy snow', wind: 'strong wind' }[x.kind]} at ${x.code}`);
+  }
   if (g.wx && !g.wx.bare) bits.push(`${deg(g.wx.t0)}${g.wx.pop >= 10 ? `, ${g.wx.pop}% ${C.KIND_WORD[g.wx.kind] || 'rain'}` : ''}`);
   else if (g.indoor || g.wx?.bare) bits.push('indoors');
   if (g.price != null) bits.push(`from $${g.price}`);
+  const tt = C.ticketTiming(g);
+  if (tt?.level === 'few') bits.push(`only ${tt.n} ${tt.what} listed: buy before you fly`);
   return `- **${fmtDay(g.date)}, ${g.tbd ? 'time TBA' : C.clock(g.start, g.tz)}** · ${name(g)} · ${g.venue}${link(g)}\n  ${bits.join(' · ')}`;
 }
 
@@ -88,8 +97,10 @@ async function digest() {
   if (sgKey) await C.attachPrices(list, start, end, sgKey).catch(() => {});
   await C.attachFlights(list, prefs);
   for (const g of list) C.scoreGame(g, prefs);
+  // storms at the airports on the way change the picks, so score again once those forecasts are in
+  if (await C.attachAirportWeather(list).catch(() => false)) for (const g of list) C.scoreGame(g, prefs);
   const ok = list.filter(g => !g.level || prefs.transitOk.includes(g.level));
-  const dayTrips = ok.filter(g => ['day', 'red'].includes(g.trip?.kind)).sort((a, b) => b.best - a.best).slice(0, 8);
+  const dayTrips = ok.filter(g => ['day', 'red', 'early'].includes(g.trip?.kind)).sort((a, b) => b.best - a.best).slice(0, 8);
   const overnight = ok.filter(g => g.trip?.kind === 'same').sort((a, b) => b.best - a.best).slice(0, 4);
   // the next Friday to Sunday inside the window
   let fri = start; while (new Date(fri + 'T12:00:00Z').getUTCDay() !== 5) fri = C.addDays(fri, 1);
@@ -97,7 +108,7 @@ async function digest() {
   const plans = fri <= end ? (await C.planWeekends(wkList, prefs, 2)) : [];
 
   const owner = process.env.OWNER ? `@${process.env.OWNER} ` : '';
-  const out = [`${owner}Your trips from ${prefs.home} for ${fmtDay(start, { month: 'short', day: 'numeric' })} to ${fmtDay(end, { month: 'short', day: 'numeric' })}${prefs.airlines.length ? `, on ${prefs.airlines.map(air).join(', ')}` : ''}${favs ? ', from your favorites' : ''}.`, ''];
+  const out = [`${owner}Your trips from ${C.homesOf(prefs).join(', ')} for ${fmtDay(start, { month: 'short', day: 'numeric' })} to ${fmtDay(end, { month: 'short', day: 'numeric' })}${prefs.airlines.length ? `, on ${prefs.airlines.map(air).join(', ')}` : ''}${favs ? ', from your favorites' : ''}.`, ''];
   out.push('### Best day trips', dayTrips.length ? dayTrips.map(line).join('\n') : '_No day trips in these dates._', '');
   if (overnight.length) out.push('### Fly in, home the next day', overnight.map(line).join('\n'), '');
   if (plans.length) {

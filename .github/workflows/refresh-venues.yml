@@ -19,10 +19,12 @@ jobs:
       - run: node scripts/build-venues.mjs
       - run: node scripts/build-logos.mjs
       - run: node scripts/build-events.mjs
+      # each team's home venue, for the venue checklist (after venues, whose ids it reuses)
+      - run: node scripts/build-checklists.mjs
       - name: Commit if anything changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/airports.json data/venues.json data/conferences.json data/logos.json data/events.json data/flights
-          git diff --cached --quiet || git commit -m "Refresh venues, events, logos and flight schedules"
+          git add data/airports.json data/venues.json data/conferences.json data/logos.json data/events.json data/checklists.json data/flights
+          git diff --cached --quiet || git commit -m "Refresh venues, events, logos, checklists and flight schedules"
           git push

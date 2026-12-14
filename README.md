@@ -11,6 +11,18 @@ Show the results as a list or on a map (Leaflet with OpenStreetMap tiles, loaded
 
 Every event's details have **Share link** (opens the site straight to that event, even for someone with that sport turned off) and **Add to calendar** (a calendar file with the event and the best flights there and back, plus the other options).
 
+**Venue checklist:** mark the places you've been, from an event's details (**Mark as been here**) or from the
+**Venue checklist** under Filters, which lists every MLB, Triple-A, NHL, NBA, NFL, WNBA, MLS and NWSL home venue with a
+count for each league. Events there show "✓ Been here" (and a check on their map pin), and **Only places I haven't
+been** hides them. A building counts wherever it's listed: TD Garden marked from the NBA list also counts for the
+Bruins. Saved only in the browser.
+
+**Buy tickets now or once you have a seat?** Standby travelers often wait to buy until they're on the plane. The
+tickets section says whether that's safe, from how many tickets are listed: Vivid Seats' count (through ESPN, no key
+needed) or SeatGeek's count of listings (with a SeatGeek client ID). 400 or more tickets, or 150 or more listings:
+safe to wait. 100 or more tickets, or 40 or more listings: probably fine, look again the morning you fly. Fewer: buy
+before you fly, and the card is tagged "Few tickets left".
+
 A static site: no build step and no server. Open `index.html` through any web server, or publish the folder with GitHub Pages.
 
 ## Where the data comes from
@@ -28,6 +40,9 @@ A static site: no build step and no server. Open `index.html` through any web se
 | Rocket launches | The Space Devs' Launch Library 2 (free, no key) | `scripts/build-launches.mjs` saves upcoming launches to `data/launches.json` every six hours (`.github/workflows/launches.yml`). Only launches with a set date are listed, from sites the public can travel to; launches known only to the hour or day show as "Time to be announced". Viewing notes for the Space Coast, Vandenberg, Starbase and Wallops are in the script. Watching is free, so the price filter never hides a launch. |
 | Broadway, theater, comedy and concerts | SeatGeek | Loaded in the browser with your own free SeatGeek client ID (Trip settings), with prices. Without one, the Events tab says so and still shows launches. Shows near an arena with transit notes reuse those notes plus the walk; others get their nearest airports. |
 | Ticket prices | SeatGeek | Needs a free client ID, entered in Trip settings. Stored only in the browser. |
+| How many tickets are listed | ESPN (Vivid Seats' count); SeatGeek | ESPN's scoreboard carries how many tickets Vivid Seats has listed for each game; SeatGeek events carry a count of listings. Used for the buy-now-or-wait advice. |
+| Venue checklists | `data/checklists.json` | `scripts/build-checklists.mjs` lists each league's home venues: MLB and Triple-A ballparks from the MLB Stats API, NHL arenas from the table in `js/data.js`, and for the NBA, NFL, WNBA, MLS and NWSL the venue each team plays most of its home games at this season, from ESPN's team schedules. Refreshed weekly with the venues. |
+| Storms at airports | Open-Meteo | Hourly weather codes, snowfall and wind gusts at the airports each trip passes through, up to 16 days out. |
 | Transit notes | `js/data.js` | Written by hand for MLB, Triple-A, NHL, NBA and NFL venues, and for about 90 college venues with real transit (`VENUE_NOTES`, by ESPN venue id). Every other venue gets its nearest airports and a drive estimate. Edit this file to correct a route. |
 | Flight schedules | US Department of Transportation (BTS on-time records) | `scripts/build-flights.py` reads the newest monthly file of every domestic flight the large US airlines flew and saves each airport's departures and arrivals to `data/flights/`. Refreshed weekly; the month is shown on the site. |
 | International routes | US Department of Transportation (T-100 international segments) | `scripts/build-flights.py` also saves every route between the US and another country that the supported airlines (and their regional partners) flew in the newest month, with how many flights, to `data/flights/intl.json`. |
@@ -37,8 +52,33 @@ A static site: no build step and no server. Open `index.html` through any web se
 
 Trips are planned from real scheduled flights, never from distance guesses. For each game the site looks for
 nonstop flights, and one-stop flights on the same airline, from your home airport that land by your land-by time,
-then for flights home after the game. That decides the label: Day trip (there and back the same day), Fly in, home
-next day, or Go the day before. Every flight is listed with its number, times and on-time record.
+then for flights home after the game (counting flights that leave before 4 AM as that night's). That decides the
+label: Day trip (there and back the same day), Day trip, red-eye home, Fly in, home next day, or Go the day before.
+Every flight is listed with its number, times and on-time record.
+
+**Leave-by times:** each flight home on the day shows when to leave your seat: 15 minutes to get out of the venue,
+the ride to the airport, and 45 minutes for security. When that's before the end, it also says where the game would
+be, like "in the 7th inning" or "in the 3rd period".
+
+**Day trip, leave early:** when nothing leaves after the end but flights leave before it, the trip is still a day
+trip if you'd see at least 60% of the game (or 3 hours of an all-day event). The card shows the latest leave-by time.
+Not for shows and concerts, where the end is the point.
+
+**Getting home:** good, fair or risky, from every flight home you could still make that night, how full each route
+usually runs, and bad weather on the way. Flights on one evening fill up for the same reasons, so each extra flight
+counts for less than a separate try would. It also gives the first flight the next morning, in case you don't get on.
+Cards with a risky trip home are tagged "Tight getting home". A rough guide from schedules and monthly averages, not
+seat loads.
+
+**Storm warnings:** the forecast at the airports where you leave, connect and land, for the first few itineraries each
+way, within an hour of each flight: thunderstorms, freezing rain, heavy snow (1 cm an hour or more) or gusts of
+45 mph or more. Cancellations put rebooked passengers in the open seats first, so standby lists stall. The card is
+tagged with the worst one (for example "⚠ Thunderstorms at ATL"), flights through it count for less in the getting-home
+odds, and the plan suggests going a flight earlier or routing around that airport.
+
+**More than one home airport:** Trip settings take up to two more airports you can start from (for example BWI and
+IAD as well as DCA). Each trip uses whichever works best, and says "From BWI" when it isn't your main airport. Your
+main airport wins a tie.
 
 The schedules come from the Department of Transportation's on-time records, which are free and public but about two
 months old, and cover domestic flights by American, Delta, United, Southwest, Alaska, JetBlue, Frontier and Allegiant
@@ -71,8 +111,9 @@ use, so before other people use the live check, move to a paid plan or a server 
 
 `.github/workflows/alerts.yml` runs `scripts/alerts.mjs`, which uses the site's own planning code:
 
-- **Mondays, about 7 AM Eastern:** the best day trips from your home airport for the next two weeks (from your
-  favorites if you have any), trips that need a night away, and a plan for the next weekend. Posted as a GitHub issue
+- **Mondays, about 7 AM Eastern:** the best day trips from your home airports for the next two weeks (from your
+  favorites if you have any), trips that need a night away, and a plan for the next weekend. Each trip notes its
+  leave-by time when you'd leave early, how getting home looks, storms on the way, and games with few tickets left. Posted as a GitHub issue
   that mentions you, so GitHub emails you and the GitHub app can notify your phone. Last week's digest is closed.
 - **Daily:** price checks on games you watch (the "Watch price" button on a game's tickets). It tells you once a price
   is at least $5 or 10% under what it was when you started watching, and again only if it keeps falling.

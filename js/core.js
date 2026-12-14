@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=26';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=27';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -201,7 +201,8 @@ function espnPrice(tk) {
   const m = tk?.summary?.match(/\$\s?([\d,]+(?:\.\d+)?)/);
   const url = tk?.links?.[0]?.href || null;
   const vivid = /vividseats/i.test(url || '') ? url : null;
-  return m ? { price: Math.round(parseFloat(m[1].replace(/,/g, ''))), priceSrc: vivid ? 'Vivid Seats' : 'ESPN', vividUrl: vivid } : { price: null, priceSrc: null, vividUrl: vivid };
+  const listings = Number.isFinite(tk?.numberAvailable) ? tk.numberAvailable : null;   // tickets Vivid Seats has listed
+  return m ? { price: Math.round(parseFloat(m[1].replace(/,/g, ''))), priceSrc: vivid ? 'Vivid Seats' : 'ESPN', vividUrl: vivid, listings } : { price: null, priceSrc: null, vividUrl: vivid, listings };
 }
 
 // Where each venue is and its nearest airports, saved by scripts/build-venues.mjs
@@ -250,7 +251,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=26').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -505,7 +506,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=26').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -536,7 +537,7 @@ export async function loadShows(kind, start, end, key) {
       title: e.short_title || e.title, major: (e.score || 0) >= 0.7,
       away: null, home: null, venue: v.name || 'Venue not listed', venueKey: `s${v.id}`, city, tz: v.timezone,
       lat: loc.lat, lon: loc.lon, info, indoor: !(kind === 'concert' && OPEN_AIR.test(v.name || '')), roof: '', hours: kind === 'concert' ? 3 : 2.5, note: '', affiliate: '', teamLink: null,
-      price: p != null ? Math.round(p) : null, priceSrc: 'SeatGeek', sgUrl: e.url || null, show: { score: e.score || 0, performers: (e.performers || []).map(x => x.name).slice(0, 3) }
+      price: p != null ? Math.round(p) : null, priceSrc: 'SeatGeek', sgUrl: e.url || null, sgListings: e.stats?.listing_count ?? null, show: { score: e.score || 0, performers: (e.performers || []).map(x => x.name).slice(0, 3) }
     });
   }
   return out;
@@ -793,12 +794,14 @@ export function loadFactor(from, to, carrier, month) {
 }
 let zones = {};                              // every airport's time zone, for connections through any airport
 let zonesLoaded = null;
-// Download the schedules this list of games needs: the home airport and every airport near a venue
+// The home airport and up to two more the person can start from: each trip uses whichever works best
+export const homesOf = prefs => [...new Set([prefs.home, ...(prefs.also || []).map(a => a?.code)].filter(Boolean))];
+// Download the schedules this list of games needs: the home airports and every airport near a venue
 export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
-  const codes = new Set([prefs.home]);
+  const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=26').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=27').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
@@ -851,6 +854,7 @@ function intlRoutes(H, A, ok) {
   return { out: merge(out).sort(order), back: merge(back).sort(order), m: intl.m };
 }
 const tzOf = code => AIRPORTS[code]?.[3] || zones[code] || null;
+export const airportZone = tzOf;
 const dowMemo = new Map();
 const dowBit = day => { let v = dowMemo.get(day); if (v === undefined) { const [y, m, d] = day.split('-').map(Number); dowMemo.set(day, v = 1 << ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); } return v; };
 const runs = (r, day) => (r[6] & dowBit(day)) !== 0;
@@ -914,28 +918,81 @@ function searchNow(F, T, from, to, day, notBefore, deadline, ok, stops) {
 // returns the itineraries leaving `from` on `day` (local), from the yearly-ish schedule or from a live check.
 // The first eight by departure, keeping a few nonstops even when one-stops leave earlier
 const top8 = list => [...new Set([...list.filter(i => i.legs.length === 1).slice(0, 3), ...list])].slice(0, 8).sort((a, b) => a.dep - b.dep);
-function tripFor(g, route, prefs, find, homeTz) {
-  const A = route.a, day = g.date;
+// Sports where leaving before the end still makes the trip worth it. Not shows or concerts: there the end is the point.
+const LEAVE_EARLY = new Set(['mlb', 'aaa', 'cbase', 'nhl', 'mhk', 'nba', 'wnba', 'mbb', 'wbb', 'nfl', 'cfb', 'fcs', 'mls', 'nwsl', 'golf', 'tennis', 'racing']);
+// The latest you can leave your seat for a flight: out of the venue, the ride to the airport, and security
+export const leaveBy = (dep, mins) => dep - (EXIT + mins + CHECKIN) * 60000;
+const lfOf = l => loadFactor(l.from, l.to, l.op || l.air, +dateInZone(l.dep, tzOf(l.from) || 'UTC').slice(5, 7));
+// The fullest leg of an itinerary, in percent of seats usually filled, or null when a leg has no figure
+export const fullestLeg = it => { let m = 0; for (const l of it.legs) { const v = lfOf(l); if (!v) return null; m = Math.max(m, v); } return m; };
+// A rough chance of a standby seat on one itinerary, from how full each leg usually runs; an even chance when unknown
+const seatChance = it => it.legs.reduce((p, l) => { const v = lfOf(l); return p * (v ? Math.min(0.9, Math.max(0.15, (92 - v) / 20)) : 0.5); }, 1);
+const oddsLabel = p => p >= 0.8 ? 'good' : p >= 0.55 ? 'fair' : 'risky';
+// Flights leaving before 4 AM count as that night's; the next morning starts after
+const MORNING = 240;
+// Bad weather where a flight leaves, connects or lands, while it's there (once the airport forecasts are in)
+const stormy = it => it.legs.some(l => severeAt(l.from, l.dep) || severeAt(l.to, l.arr));
+// How likely you are to get home on standby: every flight home you could still make, how full each usually runs, and
+// the first flight the next morning if none work. Flights on one evening fill up for the same reasons, so each extra
+// flight counts for less than a separate try would. A flight through a storm counts for less again: cancellations
+// put rebooked passengers in the open seats first. A rough guide from schedules and monthly averages, not seat loads.
+function getHome(kind, back, A, H, day, find) {
+  if (!back.length || !['day', 'red', 'early', 'same', 'before'].includes(kind)) return null;
+  let storm = 0;
+  const miss = back.reduce((p, it) => { const bad = stormy(it); if (bad) storm++; return p * (1 - seatChance(it) * (bad ? 0.4 : 1)); }, 1);
+  const odds = 1 - Math.pow(miss, 0.6);
+  let planB = null;
+  if (kind === 'day' || kind === 'red' || kind === 'early') {
+    try {
+      const nd = addDays(day, 1), list = find(A, H, nd, zonedTime(nd, MORNING, tzOf(A)), null) || [];
+      if (list.length) planB = { dep: list[0].dep, n: list.length };
+    } catch { /* a live check that didn't cover the next morning */ }
+  }
+  const known = back.map(fullestLeg).filter(v => v != null);
+  return { odds, label: oddsLabel(odds), n: back.length, known: known.length, roomy: known.filter(v => v < 80).length, last: back[back.length - 1].dep, planB, storm };
+}
+function tripFor(g, route, prefs, find, homeTz, H) {
+  const A = route.a, day = g.date, tzA = tzOf(A);
   const by = landBy(g, route, prefs);
   const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN) * 60000;   // back at the airport, through security
-  const early = d => zonedTime(d, prefs.earliest, homeTz);
-  let outDay = day, backDay = day, kind;
-  let out = find(prefs.home, A, day, early(day), by);
-  let back = find(A, prefs.home, day, freeAt, null).filter(it => dateInZone(it.dep, tzOf(A)) === day);
+  const soonest = d => zonedTime(d, prefs.earliest, homeTz);
+  let outDay = day, backDay = day, kind = null, seen = null;
+  let out = find(H, A, day, soonest(day), by);
+  let back = find(A, H, day, freeAt, null).filter(it => dateInZone(it.dep, tzA) === day);
+  // flights just after midnight still get you home overnight
+  const nd = addDays(day, 1), lateEnd = zonedTime(nd, MORNING, tzA);
+  if (freeAt < lateEnd) {
+    try { back = back.concat(find(A, H, nd, Math.max(freeAt, zonedTime(nd, 0, tzA)), null, lateEnd - 60000).filter(it => it.dep < lateEnd)); }
+    catch (e) { if (!e.missing) throw e; /* a live check covers the evening, not always past midnight */ }
+  }
   if (out.length && back.length) {
     // home the same night, or only on an overnight flight
     kind = back.some(it => dateInZone(it.arr, homeTz) === day) ? 'day' : 'red';
-  } else {
-    if (!back.length) { backDay = addDays(day, 1); back = find(A, prefs.home, backDay, zonedTime(backDay, 0, tzOf(A)), null, zonedTime(backDay, 1019, tzOf(A))); }
+  } else if (out.length && LEAVE_EARLY.has(g.sport) && !g.tbd) {
+    // Nothing leaves after the end: flights that leave before it, as long as you'd still see most of it
+    // (60% of a game, or 3 hours of an all-day event)
+    const least = Math.min(g.hours * 0.6, 3) * 3600000;
+    const early = find(A, H, day, g.start + least + (EXIT + route.mins + CHECKIN) * 60000, null)
+      .filter(it => it.dep < freeAt && dateInZone(it.dep, tzA) === day);
+    if (early.length) {
+      kind = 'early'; back = early;
+      seen = Math.min(1, (leaveBy(early[early.length - 1].dep, route.mins) - g.start) / (g.hours * 3600000));
+    }
+  }
+  if (!kind) {
+    if (!back.length) { backDay = addDays(day, 1); back = find(A, H, backDay, zonedTime(backDay, 0, tzA), null, zonedTime(backDay, 1019, tzA)); }
     if (out.length) kind = 'same';
     else {
       outDay = addDays(day, -1);
-      out = find(prefs.home, A, outDay, early(outDay), by);
+      out = find(H, A, outDay, soonest(outDay), by);
       kind = out.length ? 'before' : 'none';
     }
   }
-  const rank = { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind] + Math.min(out.length, 9) / 10;
-  return { kind, airport: A, out: top8(out), back: top8(back), more: Math.max(0, out.length - 8), outDay, backDay, by, freeAt, rank };
+  const home = getHome(kind, back, A, H, day, find);
+  const rank = (kind === 'early' ? 3.1 + 0.3 * seen : { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind])
+    + Math.min(out.length, 9) / 10 - (home?.label === 'risky' ? 0.3 : home?.label === 'fair' ? 0.1 : 0);
+  return { kind, from: H, airport: A, mins: route.mins, out: top8(out), back: kind === 'early' ? back.slice(-8) : top8(back), more: Math.max(0, out.length - 8),
+    outDay, backDay, by, freeAt, seen, getHome: home, rank };
 }
 
 // kinds: local (no flight needed), day (there and back the same day), red (home on an overnight flight),
@@ -943,37 +1000,42 @@ function tripFor(g, route, prefs, find, homeTz) {
 // none (no flights on your airlines), nodata (no schedule for this airport)
 export function planTrip(g, prefs) {
   g.trip = null;
-  const H = prefs.home;
-  if (!H || !g.info?.routes?.length) return;
+  const homes = homesOf(prefs);
+  if (!homes.length || !g.info?.routes?.length) return;
   const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
-  const homeTz = tzOf(H);
   const opts = [];
   const live = liveDone.get(g.id);
-  for (const route of g.info.routes) {
-    const A = route.a;
-    if (!AIRPORTS[A]) continue;
-    const near = AIRPORTS[H] && miles(AIRPORTS[H][1], AIRPORTS[H][2], AIRPORTS[A][1], AIRPORTS[A][2]) < 60;
-    if (A === H || near) { opts.push({ kind: 'local', airport: A, rank: 9 }); continue; }
-    if (live?.a === A && homeTz) {
-      // checked live for this date: use it, as long as the saved replies still cover today's settings
-      try {
-        const t = tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), homeTz);
-        opts.push({ ...t, live: live.at, rank: t.rank + 0.05 });
+  for (const H of homes) {
+    const homeTz = tzOf(H), extra = H === prefs.home ? 0 : 0.01;   // another home airport wins only when it's better
+    for (const route of g.info.routes) {
+      const A = route.a;
+      if (!AIRPORTS[A]) continue;
+      const near = AIRPORTS[H] && miles(AIRPORTS[H][1], AIRPORTS[H][2], AIRPORTS[A][1], AIRPORTS[A][2]) < 60;
+      if (A === H || near) { opts.push({ kind: 'local', from: H, airport: A, rank: 9 - extra }); continue; }
+      if (live?.a === A && homeTz && H === prefs.home) {
+        // checked live for this date: use it, as long as the saved replies still cover today's settings
+        try {
+          const t = tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), homeTz, H);
+          opts.push({ ...t, live: live.at, rank: t.rank + 0.05 });
+          continue;
+        } catch (e) { if (!e.missing) throw e; }
+      }
+      if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) {
+        const r = ready(H) ? intlRoutes(H, A, ok) : null;
+        if (r && (r.out.length || r.back.length)) opts.push({ kind: 'routes', from: H, airport: A, out: r.out.slice(0, 6), back: r.back.slice(0, 6), month: r.m,
+          rank: (r.out.some(x => !x.via) ? 1.8 : 1.5) + Math.min(r.out.length, 9) / 100 - extra });
+        else opts.push({ kind: 'nodata', from: H, airport: A, rank: -extra });
         continue;
-      } catch (e) { if (!e.missing) throw e; }
+      }
+      const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops, (prefs.airlines || []).join()), homeTz, H);
+      opts.push({ ...t, month: ready(H).m, rank: t.rank - extra });
     }
-    if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) {
-      const r = ready(H) ? intlRoutes(H, A, ok) : null;
-      if (r && (r.out.length || r.back.length)) opts.push({ kind: 'routes', airport: A, out: r.out.slice(0, 6), back: r.back.slice(0, 6), month: r.m,
-        rank: (r.out.some(x => !x.via) ? 1.8 : 1.5) + Math.min(r.out.length, 9) / 100 });
-      else opts.push({ kind: 'nodata', airport: A, rank: 0 });
-      continue;
-    }
-    const t = tripFor(g, route, prefs, (f, to, d, nb, dl) => search(f, to, d, nb, dl, ok, prefs.stops, (prefs.airlines || []).join()), homeTz);
-    opts.push({ ...t, month: ready(H).m });
   }
   opts.sort((x, y) => y.rank - x.rank);
-  g.trip = opts[0] || null;
+  const t = g.trip = opts[0] || null;
+  if (!t) return;
+  // storms at the airports on the way, once their forecasts are in (attachAirportWeather)
+  t.storms = stormsFor(t);
 }
 
 // ───────── Live check for one date (AeroDataBox through RapidAPI, the person's own key) ─────────
@@ -1045,7 +1107,7 @@ async function fetchHalf(key, apiKey) {
 function liveSearch(from, to, day, notBefore, deadline, ok, stops, depUntil) {
   const tzF = tzOf(from), tzT = tzOf(to);
   if (!tzF || !tzT) return [];
-  const lo = Math.max(notBefore, zonedTime(day, depUntil ? 300 : 0, tzF));
+  const lo = Math.max(notBefore, zonedTime(day, depUntil > zonedTime(day, 300, tzF) ? 300 : 0, tzF));
   const hi = Math.min(deadline || Infinity, depUntil || Infinity, zonedTime(addDays(day, 1), 0, tzF) - 60000);
   if (hi < lo) return [];
   const need = halvesFor(from, lo, hi);
@@ -1091,7 +1153,7 @@ export async function checkLive(g, prefs, onStep) {
   let calls = 0;
   for (let round = 0; round < 12; round++) {
     try {
-      tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), tzOf(prefs.home));
+      tripFor(g, route, prefs, (f, to, d, nb, dl, until) => liveSearch(f, to, d, nb, dl, ok, prefs.stops, until), tzOf(prefs.home), prefs.home);
       liveDone.set(g.id, { a: route.a, at: Date.now() });
       saveLive();
       return { calls };
@@ -1109,8 +1171,8 @@ export async function checkLive(g, prefs, onStep) {
   throw Object.assign(new Error('too many'), { why: 'down' });
 }
 export const liveChecked = id => liveDone.get(id) || null;
-export const TRIP_SCORE = { nodata: 50, routes: 55, local: 100, day: 100, red: 85, same: 72, before: 40, none: 15 };
-export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data', routes: 'Flights abroad: check times' };
+export const TRIP_SCORE = { nodata: 50, routes: 55, local: 100, day: 100, red: 85, early: 80, same: 72, before: 40, none: 15 };
+export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', early: 'Day trip, leave early', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data', routes: 'Flights abroad: check times' };
 export function scoreGame(g, prefs) {
   scoreWeather(g);
   g.level = g.info?.level || 0;
@@ -1118,6 +1180,11 @@ export function scoreGame(g, prefs) {
   g.arrivals = (g.info?.routes || []).filter(r => AIRPORTS[r.a]).map(r => ({ a: r.a, mins: r.mins, by: landBy(g, r, prefs) }));
   planTrip(g, prefs);
   g.tripScore = g.trip ? (TRIP_SCORE[g.trip.kind] ?? null) : null;
+  const t = g.trip;
+  // leaving early: the more of the event you'd see, the better; a shaky way home or storms on the way count against
+  if (t?.kind === 'early') g.tripScore = Math.round(60 + 30 * (t.seen ?? 0.6));
+  if (g.tripScore != null && t?.getHome && ['day', 'red', 'early'].includes(t.kind)) g.tripScore = Math.round(g.tripScore * ({ risky: 0.8, fair: 0.92 }[t.getHome.label] || 1));
+  if (g.tripScore != null && t?.storms?.length) g.tripScore = Math.max(0, g.tripScore - 10);
   g.best = g.tripScore == null
     ? Math.round(g.wxScore * 0.6 + g.transitScore * 0.4)
     : Math.round(g.wxScore * 0.5 + g.transitScore * 0.28 + g.tripScore * 0.22);
@@ -1128,7 +1195,7 @@ export function scoreGame(g, prefs) {
 // flights between event cities, and the last event's flights home. Events close together need no flight.
 // nonstop first, then the shortest trip, then the earliest
 export const bestFirst = (x, y) => x.legs.length - y.legs.length || (x.arr - x.dep) - (y.arr - y.dep) || x.dep - y.dep;
-const HOP_KINDS = new Set(['day', 'red', 'same', 'before']);   // events at home aren't part of a trip away
+const HOP_KINDS = new Set(['day', 'red', 'early', 'same', 'before']);   // events at home aren't part of a trip away
 function hopBetween(e, f, prefs, ok, who) {
   const gapH = (f.start - (e.start + e.hours * 3600000)) / 3600000;
   if (gapH < 1.5 || f.start - e.start > 44 * 3600000) return null;
@@ -1151,7 +1218,7 @@ function hopBetween(e, f, prefs, ok, who) {
   return best;
 }
 export async function planWeekends(list, prefs, max = 6) {
-  if (!prefs.home || !ready(prefs.home)) return [];
+  if (!homesOf(prefs).some(h => ready(h))) return [];
   const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air), who = (prefs.airlines || []).join();
   const cands = list.filter(g => g.lat != null && !g.tbd && !g.allDay && g.trip && HOP_KINDS.has(g.trip.kind) && g.info?.routes?.length
       && !/postponed|cancel|suspended/i.test(g.status) && (g.trip.kind === 'local' || g.trip.back?.length || g.trip.out?.length))
@@ -1191,6 +1258,98 @@ export async function planWeekends(list, prefs, max = 6) {
   }
   return out;
 }
+
+// ───────── Storms at the airports on the way ─────────
+// Thunderstorms, freezing rain, heavy snow or strong wind at an airport you fly through cancel flights, and the
+// passengers rebooked from them take the seats standby travelers were counting on. From Open-Meteo's forecast, for
+// the first few flights each way: where you leave, connect and land, an hour either side of each.
+const airportWx = new Map();          // airport code: Map of UTC hour ("2026-12-14T15:00"): [weather code, snow cm, gust mph]
+const airportWxDays = new Set();      // "ATL|2026-12-14": UTC days already asked for
+const TRAVEL_KINDS = new Set(['day', 'red', 'early', 'same', 'before']);
+function tripStops(t, all) {
+  if (!t || !TRAVEL_KINDS.has(t.kind)) return [];
+  const firstFew = its => all ? its || [] : (its || []).slice().sort(bestFirst).slice(0, 3);
+  const stops = [];
+  for (const [its, way] of [[firstFew(t.out), 'out'], [firstFew(t.back), 'back']]) for (const it of its) it.legs.forEach((l, i) => {
+    stops.push({ code: l.from, at: l.dep, way, role: i ? 'connect' : 'leave' });
+    stops.push({ code: l.to, at: l.arr, way, role: i === it.legs.length - 1 ? 'land' : 'connect' });
+  });
+  return stops;
+}
+const SEVERE = { storm: 4, ice: 3, snow: 2, wind: 1 };
+function severeAt(code, at) {
+  const m = airportWx.get(code);
+  if (!m) return null;
+  let worst = null;
+  for (const off of [-1, 0, 1]) {
+    const v = m.get(hourKey(Math.floor(at / 3600000) * 3600000 + off * 3600000));
+    if (!v) continue;
+    const [c, snow, gust] = v;
+    const kind = c >= 95 ? 'storm' : [56, 57, 66, 67].includes(c) ? 'ice' : snow >= 1 || c === 75 || c === 86 ? 'snow' : gust >= 45 ? 'wind' : null;
+    if (kind && (!worst || SEVERE[kind] > SEVERE[worst.kind])) worst = { kind, gust: Math.round(gust) };
+  }
+  return worst;
+}
+// The worst weather at each airport on the way, each direction
+export function stormsFor(t) {
+  const found = new Map();
+  for (const s of tripStops(t)) {
+    const w = severeAt(s.code, s.at);
+    if (!w) continue;
+    const k = `${s.code}|${s.way}`, had = found.get(k);
+    if (!had || SEVERE[w.kind] > SEVERE[had.kind]) found.set(k, { ...s, ...w });
+  }
+  return [...found.values()].sort((a, b) => a.at - b.at);
+}
+// Ask for the forecast at every airport the planned trips pass through. True when something new came in.
+export async function attachAirportWeather(list) {
+  const today = new Date().toISOString().slice(0, 10), last = addDays(today, 15);
+  const need = new Map();
+  for (const g of list) for (const s of tripStops(g.trip, true)) {
+    const d = new Date(s.at).toISOString().slice(0, 10);
+    if (d < today || d > last || airportWxDays.has(`${s.code}|${d}`)) continue;
+    if (!need.has(s.code)) need.set(s.code, new Set());
+    need.get(s.code).add(d);
+  }
+  if (!need.size) return false;
+  airportRows ||= await getJSON('data/airports.json?v=27').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
+  const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
+    .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));
+  if (!spots.length) return false;
+  const days = [...new Set([...need.values()].flatMap(x => [...x]))].sort();
+  const arr = await hourlyFor('https://api.open-meteo.com/v1/forecast', spots,
+    `hourly=weather_code,snowfall,wind_gusts_10m&start_date=${days[0]}&end_date=${days[days.length - 1]}&wind_speed_unit=mph&timezone=GMT`);
+  let got = false;
+  spots.forEach((x, i) => {
+    const h = arr[i];
+    if (!h?.time || !h.weather_code) return;
+    const m = airportWx.get(x.code) || new Map();
+    h.time.forEach((t, k) => { if (h.weather_code[k] != null) m.set(t, [h.weather_code[k], h.snowfall?.[k] ?? 0, h.wind_gusts_10m?.[k] ?? 0]); });
+    airportWx.set(x.code, m);
+    for (const d of need.get(x.code)) airportWxDays.add(`${x.code}|${d}`);
+    got = true;
+  });
+  return got;
+}
+
+// ───────── Buy tickets now, or once you're on the plane? ─────────
+// Standby travelers often wait to buy until they have a seat. How many tickets are listed says whether that's safe:
+// Vivid Seats' count of tickets (through ESPN), or SeatGeek's count of listings, which often hold two or more tickets.
+export function ticketTiming(g) {
+  const viv = g.listings ?? null, sg = g.sgListings ?? null;
+  if (viv == null && sg == null) return null;
+  const level = (viv ?? 0) >= 400 || (sg ?? 0) >= 150 ? 'plenty' : (viv ?? 0) >= 100 || (sg ?? 0) >= 40 ? 'some' : (viv || sg) ? 'few' : 'none';
+  const useViv = viv != null && (sg == null || viv / 400 >= sg / 150);
+  return useViv ? { level, n: viv, what: viv === 1 ? 'ticket' : 'tickets', where: 'Vivid Seats' }
+    : { level, n: sg, what: sg === 1 ? 'listing' : 'listings', where: 'SeatGeek' };
+}
+
+// ───────── Venue checklist (data/checklists.json, built by scripts/build-checklists.mjs) ─────────
+let checklistLoad = null;
+export const loadChecklists = () => checklistLoad ||= getJSON('data/checklists.json', 15000, 1).catch(() => { checklistLoad = null; return null; });
+// A venue's name reduced to letters and digits, to match the same place across sources
+export const venueName = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 
 // ───────── Two games, one trip ─────────
 export function findPairs(list) {
@@ -1252,6 +1411,7 @@ export async function attachPrices(list, start, end, clientId) {
         }
         if (best) {
           g.sgUrl = best.url || null;
+          g.sgListings = best.stats?.listing_count ?? null;
           const p = best.stats?.lowest_price;
           if (p != null) {
             matched++;

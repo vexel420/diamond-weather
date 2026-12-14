@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=26">
-<link rel="modulepreload" href="js/app.js?v=26">
-<link rel="modulepreload" href="js/core.js?v=26">
-<link rel="modulepreload" href="js/data.js?v=26">
+<link rel="stylesheet" href="css/styles.css?v=27">
+<link rel="modulepreload" href="js/app.js?v=27">
+<link rel="modulepreload" href="js/core.js?v=27">
+<link rel="modulepreload" href="js/data.js?v=27">
 </head>
 <body>
 <header class="top">
@@ -128,6 +128,8 @@
         <legend>Find</legend>
         <input type="search" id="q" class="field" placeholder="Team, venue or city" aria-label="Team, venue or city">
         <label class="check"><input type="checkbox" id="savedOnly"><span>Only saved venues <span id="savedCount" class="muted"></span></span></label>
+        <label class="check"><input type="checkbox" id="newOnly"><span>Only places I haven't been</span></label>
+        <button class="link" id="checklistBtn" type="button">Venue checklist</button>
       </fieldset>
       <button class="btn primary rail-done" id="railDone" type="button">Show games</button>
     </aside>
@@ -172,6 +174,19 @@
     </div>
   </form>
 </dialog>
+<dialog id="venueDlg" class="dlg-wide" aria-labelledby="venueDlgTitle">
+  <form method="dialog">
+    <div class="dlg-head">
+      <h2 id="venueDlgTitle">Venue checklist</h2>
+      <button class="icon-btn" value="cancel" aria-label="Close" type="submit">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <p class="hint">Tap the places you've been. Games there show ✓ Been here, and the filters can hide them so you see somewhere new. Saved only in this browser.</p>
+    <div id="venueLists"><p class="hint">Loading the venue lists…</p></div>
+    <div class="dlg-foot"><button class="btn primary" value="done" type="submit">Done</button></div>
+  </form>
+</dialog>
 <dialog id="tripDlg" aria-labelledby="tripDlgTitle">
   <form method="dialog" id="tripForm">
     <div class="dlg-head">
@@ -194,6 +209,10 @@
       </div>
       <p class="hint" id="homeMsg" hidden></p>
     </div>
+    <label class="row"><span>Other home airports, optional</span>
+      <input class="field" id="alsoIn" placeholder="Like BWI, IAD" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </label>
+    <p class="hint" id="alsoMsg"></p>
     <fieldset class="row">
       <legend>Airlines you can fly standby on</legend>
       <div class="airlines" id="airlineOpts"></div>
@@ -227,6 +246,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=26"></script>
+<script type="module" src="js/app.js?v=27"></script>
 </body>
 </html>
