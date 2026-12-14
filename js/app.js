@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=20';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=21';
 import {
   todayStr, addDays, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
-  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL
-} from './core.js?v=20';
+  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles
+} from './core.js?v=21';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +31,7 @@ const POWER = ['SEC', 'Big Ten', 'ACC', 'Big 12', 'Big East'];
 const DEFAULTS = {
   sports: ALL_SPORTS, knownSports: ALL_SPORTS, tab: 'pro', confs: [], span: 3, sort: 'best',
   minTemp: -10, maxTemp: 115, units: 'F', tempBasis: 'actual', maxRain: 100, coverPass: true, transitOk: [1, 2, 3, 4], trip: 'any', maxPrice: 300, savedOnly: false, favLeagues: [], favTeams: [],
-  home: '', airlines: [], stops: true, earliest: 360, cushion: 45, sgKey: '', adbKey: ''
+  home: '', airlines: [], stops: true, view: 'list', earliest: 360, cushion: 45, sgKey: '', adbKey: ''
 };
 let prefs = { ...DEFAULTS };
 let saved = new Set();
@@ -514,6 +514,75 @@ function cardHTML(g, rank, showDate) {
   </article>`;
 }
 
+// ───────── Map ─────────
+// Leaflet and OpenStreetMap's tiles load the first time the map is shown
+let leaflet = null, map = null, pinLayer = null, mapPick = null, mapFit = '', mapFar = 0;
+const loadLeaflet = () => leaflet ||= new Promise((ok, fail) => {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+  document.head.append(css);
+  const js = document.createElement('script');
+  js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+  js.onload = () => ok(window.L);
+  js.onerror = () => { leaflet = null; css.remove(); js.remove(); fail(new Error('Map library did not load')); };
+  document.head.append(js);
+});
+let mapNoteText = '';
+const farText = () => ` ${mapFar} more ${mapFar === 1 ? 'place is' : 'places are'} far away: zoom out to see ${mapFar === 1 ? 'it' : 'them'}.`;
+const placeKey = g => `${g.lat.toFixed(3)},${g.lon.toFixed(3)}`;
+const tone = g => g.best >= 75 ? 4 : g.best >= 55 ? 2 : 1;
+function mapView(shown) {
+  const list = $('list'), wrap = $('mapWrap');
+  wrap.hidden = false;
+  const placed = shown.filter(g => g.lat != null && g.lon != null);
+  const places = new Map();
+  for (const g of placed) { const k = placeKey(g); if (!places.has(k)) places.set(k, []); places.get(k).push(g); }
+  for (const l of places.values()) l.sort((a, b) => b.best - a.best || a.start - b.start);
+  if (mapPick && !places.has(mapPick)) mapPick = null;
+  const missing = shown.length - placed.length;
+  mapNoteText = `Colors show the overall rating: green is a good pick, amber is mixed, red is hard going. Tap a pin to see what's on there.${missing ? ` ${missing} ${noun(missing)} without a location ${missing === 1 ? "isn't" : "aren't"} on the map.` : ''}`;
+  $('mapNote').textContent = mapNoteText + (mapFar ? farText() : '');
+  const picked = mapPick ? places.get(mapPick) : null;
+  list.innerHTML = picked
+    ? `<div class="map-head"><h3>${esc(picked[0].venue)}${picked[0].city ? `, ${esc(picked[0].city)}` : ''}</h3><button class="link" type="button" data-do="map-clear">Clear</button></div><div class="cards">${picked.map(g => cardHTML(g, 0, prefs.span > 1)).join('')}</div>`
+    : '';
+  loadLeaflet().then(L => {
+    if (prefs.view !== 'map' || wrap.hidden) return;
+    if (!map) {
+      map = L.map('map', { zoomControl: true, worldCopyJump: true }).setView([39.5, -97], 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+      pinLayer = L.layerGroup().addTo(map);
+    }
+    map.invalidateSize();
+    pinLayer.clearLayers();
+    const pts = [];
+    for (const [k, l] of places) {
+      const g = l[0], ll = [g.lat, g.lon];
+      pts.push(ll);
+      const icon = L.divIcon({ className: '', html: `<span class="pin g${tone(g)}${k === mapPick ? ' on' : ''}">${l.length > 1 ? l.length : ''}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+      L.marker(ll, { icon, title: `${g.venue}: ${l.length} ${noun(l.length)}`, keyboard: true, zIndexOffset: k === mapPick ? 1000 : tone(g) * 100 })
+        .on('click', () => { mapPick = k; render(); $('list').scrollIntoView({ behavior: 'smooth', block: 'start' }); })
+        .addTo(pinLayer);
+    }
+    const H = prefs.home && AIRPORTS[prefs.home];
+    if (H) L.marker([H[1], H[2]], { icon: L.divIcon({ className: '', html: '<span class="pin home" title="Home airport">✈</span>', iconSize: [30, 30], iconAnchor: [15, 15] }), title: `Home: ${prefs.home}`, interactive: false }).addTo(pinLayer);
+    // zoom to the pins when the set of places changes, not every time a card opens
+    const fit = [...places.keys()].sort().join('|');
+    if (fit !== mapFit) {
+      mapFit = fit;
+      // zoom to where most events are: one overseas event shouldn't shrink the whole map
+      const mid = i => pts.map(x => x[i]).sort((x, y) => x - y)[Math.floor(pts.length / 2)];
+      const near = pts.length > 2 ? pts.filter(x => miles(x[0], x[1], mid(0), mid(1)) < 2500) : pts;
+      const view = near.length ? near : pts;
+      if (view.length === 1) map.setView(view[0], 10);
+      else if (view.length) map.fitBounds(view, { padding: [30, 30], maxZoom: 11 });
+      mapFar = pts.length - view.length;
+      $('mapNote').textContent = mapNoteText;
+      if (mapFar) $('mapNote').textContent += farText();
+    }
+  }).catch(() => { $('mapNote').textContent = "The map didn't load. Check your connection, or switch back to the list."; });
+}
+
 function pairsHTML() {
   if (!pairs.length) return '';
   return `<div class="pairs"><h3>Two games, one trip</h3><div class="pair-row">${pairs.map(p => {
@@ -530,7 +599,7 @@ function render() {
   syncControls();
   const list = $('list'), count = $('count'), notice = $('notice'), end = addDays(anchor, prefs.span - 1);
   const range = prefs.span === 1 ? niceDate(anchor) : `${niceDate(anchor, { month: 'short', day: 'numeric' })} to ${niceDate(end, { month: 'short', day: 'numeric' })}`;
-  $('pairs').innerHTML = ''; notice.innerHTML = ''; $('foot').hidden = true;
+  $('pairs').innerHTML = ''; notice.innerHTML = ''; $('foot').hidden = true; $('mapWrap').hidden = true;
 
   if (state === 'loading') {
     count.textContent = `Loading ${noun()} for ${range}`;
@@ -587,6 +656,7 @@ function render() {
     list.innerHTML = `<div class="empty"><h3>No ${noun()} match your filters</h3><p>${games.length} ${noun(games.length)} ${games.length === 1 ? 'is' : 'are'} scheduled. Loosen a filter to see ${games.length === 1 ? 'it' : 'them'}.</p><div class="acts"><button class="btn primary" data-do="reset" type="button">Reset filters</button></div></div>`;
     return;
   }
+  if (prefs.view === 'map') { mapView(shown); return; }
   $('pairs').innerHTML = pairsHTML();
 
   const byTime = (a, b) => a.start - b.start;
@@ -628,7 +698,7 @@ function syncControls() {
     + TABS[prefs.tab].map(([k, name]) => `<button type="button" data-sport="${k}" aria-pressed="${prefs.sports.includes(k)}">${esc(name)}</button>`).join('');
   }
   confRow();
-  press('spanSeg', 'span', prefs.span); press('basisSeg', 'b', prefs.tempBasis);
+  press('spanSeg', 'span', prefs.span); press('viewSeg', 'view', prefs.view); press('basisSeg', 'b', prefs.tempBasis);
   document.querySelectorAll('#transitOpts input').forEach(i => { i.checked = prefs.transitOk.includes(+i.dataset.level); });
   $('basisHint').textContent = { actual: 'Uses the actual temperature at the start.', feels: 'Uses what it feels like at the start, with wind and humidity.' }[prefs.tempBasis]; press('tripSeg', 'trip', prefs.home ? prefs.trip : 'any');
   document.querySelectorAll('#tripSeg button').forEach(b => { b.disabled = !prefs.home && b.dataset.trip !== 'any'; });
@@ -685,6 +755,7 @@ $('weekendBtn').onclick = () => {
   setAnchor(dow === 6 ? addDays(t, -1) : dow === 0 ? addDays(t, -2) : addDays(t, 5 - dow));
 };
 $('dateIn').onchange = e => setAnchor(e.target.value);
+$('viewSeg').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.view !== prefs.view) { prefs.view = b.dataset.view; store(); render(); } };
 $('spanSeg').onclick = e => { const b = e.target.closest('button'); if (b) { prefs.span = +b.dataset.span; store(); setAnchor(anchor); } };
 // Conferences present in the loaded college games, plus any already chosen
 let confsOpen = false;
@@ -745,6 +816,7 @@ $('railDone').onclick = () => document.body.classList.remove('filters-open');
 function act(el) {
   const row = el.closest('.game'), g = row && games.find(x => x.id === row.dataset.id);
   switch (el.dataset.do) {
+    case 'map-clear': mapPick = null; render(); break;
     case 'toggle': if (g) { open.has(g.id) ? open.delete(g.id) : open.add(g.id); render(); } break;
     case 'save': if (g) { saved.has(g.venueKey) ? saved.delete(g.venueKey) : saved.add(g.venueKey); refilter(); } break;
     case 'stops': prefs.stops = true; replan(); break;
@@ -796,7 +868,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=20')
+  airportLoad ||= fetch('data/airports.json?v=21')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

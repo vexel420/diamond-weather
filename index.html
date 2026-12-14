@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=20">
+<link rel="stylesheet" href="css/styles.css?v=21">
 </head>
 <body>
 <header class="top">
@@ -131,6 +131,7 @@
       <div class="results-head">
         <p class="count" id="count"></p>
         <div class="results-tools">
+          <div class="seg" id="viewSeg" role="group" aria-label="Show as"><button type="button" data-view="list">List</button><button type="button" data-view="map">Map</button></div>
           <button class="btn ghost filters-btn" id="filtersBtn" type="button">Filters <span id="filterBadge" class="badge" hidden></span></button>
           <label class="sort">Rank by
             <select id="sortSel">
@@ -146,6 +147,7 @@
       </div>
       <div id="notice"></div>
       <div id="pairs"></div>
+      <div id="mapWrap" hidden><div id="map" role="region" aria-label="Map of events"></div><p class="map-note" id="mapNote"></p></div>
       <div id="list"></div>
       <footer class="foot" id="foot" hidden></footer>
     </section>
@@ -210,6 +212,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=20"></script>
+<script type="module" src="js/app.js?v=21"></script>
 </body>
 </html>

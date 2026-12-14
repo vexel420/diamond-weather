@@ -7,6 +7,8 @@ Three tabs, plus Favorites:
 - **College:** FBS and FCS football, men's and women's Division I basketball, men's hockey and baseball, with a conference filter.
 - **Events:** rocket launches, Broadway, theater and stand-up comedy.
 
+Show the results as a list or on a map (Leaflet with OpenStreetMap tiles, loaded the first time you open the map): pins are colored by the overall rating, and tapping one shows what's on there.
+
 A static site: no build step and no server. Open `index.html` through any web server, or publish the folder with GitHub Pages.
 
 ## Where the data comes from
