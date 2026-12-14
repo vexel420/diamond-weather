@@ -49,6 +49,11 @@ into one trip from the same schedules: your flight to the first event, real flig
 drive, when they're close), the nights in between, and the flight home after the last one. Each step shows the best
 flight (nonstop first, then the shortest) and how many others work.
 
+**How full flights run:** each flight shows how full its route usually runs in that month (passengers over seats,
+by the airline flying it), from the DOT's T-100 Domestic Segment records, using the same month of the latest year
+published. Routes that usually run 90% full or more are marked "tight for standby"; under 75%, "usually has empty
+seats". It's an average for the route and month, not a seat count for one flight.
+
 Outside the US, the Department of Transportation publishes routes and monthly flight counts but no times. For a game
 or launch abroad the site lists the real routes on your airlines: nonstops, and one-stop routes through a US gateway
 where the same airline flies both legs, with how often each one runs. Check the times with the live check or your

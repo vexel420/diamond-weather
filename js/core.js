@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=24';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=25';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -250,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=24').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=25').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -505,7 +505,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=24').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=25').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -777,7 +777,7 @@ const fileFor = code => {
     if (listed && !listed.has(code)) { loaded.set(code, null); return null; }
     const p = getJSON(`data/flights/${code}.json`, 15000, 1).then(d => {
       const byOther = rows => { const m = new Map(); for (const r of rows) { if (!m.has(r[2])) m.set(r[2], []); m.get(r[2]).push(r); } return m; };
-      return { m: d.m, dBy: byOther(d.d), aBy: byOther(d.a) };
+      return { m: d.m, dBy: byOther(d.d), aBy: byOther(d.a), lf: d.lf || null, lfa: d.lfa || null };
     }).catch(() => null);
     loaded.set(code, p);
     p.then(v => loaded.set(code, v));
@@ -785,6 +785,12 @@ const fileFor = code => {
   return loaded.get(code);
 };
 const ready = code => { const v = loaded.get(code); return v && typeof v.then !== 'function' ? v : null; };
+// How full a nonstop usually runs in a month (percent of seats filled, from the DOT's T-100 records), by the airline
+// flying it. Either end's file may hold it: the departure file for the first flight, the arrival file for a connection.
+export function loadFactor(from, to, carrier, month) {
+  const v = ready(from)?.lf?.[to]?.[carrier]?.[month - 1] || ready(to)?.lfa?.[from]?.[carrier]?.[month - 1];
+  return v || null;
+}
 let zones = {};                              // every airport's time zone, for connections through any airport
 let zonesLoaded = null;
 // Download the schedules this list of games needs: the home airport and every airport near a venue
@@ -792,7 +798,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=24').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=25').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };

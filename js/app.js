@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=24';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=25';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
-  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst
-} from './core.js?v=24';
+  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor
+} from './core.js?v=25';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -362,6 +362,13 @@ function routesHTML(g) {
     <a href="${mapsLink(g, r)}" target="_blank" rel="noopener">Live transit directions</a></div>`;
   }).join('');
 }
+// How full a flight's route usually runs in its month, from the DOT's seat and passenger counts
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function fullness(l) {
+  const mo = +dateInZone(l.dep, AIRPORTS[l.from]?.[3] || 'America/New_York').slice(5, 7);
+  const pct = loadFactor(l.from, l.to, l.op || l.air, mo);
+  return pct ? { pct, month: MONTHS[mo - 1] } : null;
+}
 function planHTML(g) {
   const arr = mainArrival(g);
   if (!arr) return `<p class="hint">No airport notes for this venue, so there is no arrival time to aim for.</p>`;
@@ -392,8 +399,11 @@ function planHTML(g) {
     const stop = it.legs.length > 1
       ? `1 stop in ${it.legs[0].to}, ${Math.round((it.legs[1].dep - it.legs[0].arr) / 60000)} min to connect`
       : 'Nonstop';
-    const flights = it.legs.map(l => `${name(l.air)} ${l.num} ${l.from} to ${l.to}${l.op && l.op !== l.air ? ` (operated by ${l.opName || OPERATOR_NAME[l.op] || l.op})` : ''}${l.ontime != null ? `, on time ${l.ontime}%` : ''}`).join('; ');
-    return `<li><span class="when">${clock(first.dep, tz(first.from))} to ${clock(last.arr, tz(last.to))}<span>${stop}</span></span><span class="fl">${esc(flights)}</span></li>`;
+    const full = it.legs.map(fullness);
+    const flights = it.legs.map((l, i) => `${name(l.air)} ${l.num} ${l.from} to ${l.to}${l.op && l.op !== l.air ? ` (operated by ${l.opName || OPERATOR_NAME[l.op] || l.op})` : ''}${l.ontime != null ? `, on time ${l.ontime}%` : ''}${full[i] ? `, usually ${full[i].pct}% full in ${full[i].month}` : ''}`).join('; ');
+    const top = Math.max(0, ...full.map(f => f?.pct || 0));
+    const odds = top >= 90 ? '<span class="odds hi">Usually full: tight for standby</span>' : top && top < 75 ? '<span class="odds lo">Usually has empty seats</span>' : '';
+    return `<li><span class="when">${clock(first.dep, tz(first.from))} to ${clock(last.arr, tz(last.to))}<span>${stop}</span>${odds}</span><span class="fl">${esc(flights)}</span></li>`;
   };
   const list = its => its.length ? `<ul class="itins">${its.map(itin).join('')}</ul>` : '';
   const dayName = d => niceDate(d, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -410,7 +420,7 @@ function planHTML(g) {
   }
   const source = t.live
     ? `Live airline timetables for these dates on ${esc(airlineText())}, checked ${new Date(t.live).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, from AeroDataBox. Times are local. This can't see seat loads, so check your airline's non-rev listing before you go.`
-    : `Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.`;
+    : `Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. How full a flight runs is the share of seats filled on that route in the same month of the latest year published. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.`;
   return `<div class="plan">${head}${body}${t.live ? '' : liveHTML(g, t)}<p class="cap">${source}</p></div>`;
 }
 // Trips abroad: the routes there and back, with how often each one flies
@@ -1000,7 +1010,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=24')
+  airportLoad ||= fetch('data/airports.json?v=25')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
