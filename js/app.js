@@ -1,9 +1,9 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=21';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=22';
 import {
-  todayStr, addDays, clock, pad, OFFSETS,
+  todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadShows,
-  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles
-} from './core.js?v=21';
+  attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst
+} from './core.js?v=22';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -583,6 +583,66 @@ function mapView(shown) {
   }).catch(() => { $('mapNote').textContent = "The map didn't load. Check your connection, or switch back to the list."; });
 }
 
+// ───────── Weekend plans ─────────
+const wk = { key: '', busy: false, plans: null };
+const wkKey = shown => `${loadSeq}|${prefs.home}|${prefs.airlines.join()}|${prefs.stops}|${prefs.cushion}|${prefs.earliest}|${shown.map(g => g.id).join()}`;
+const placeName = g => g.info?.city || g.city || g.venue;
+const eventName = g => g.title || `${g.away.short} at ${g.home.short}`;
+function itinShort(it) {
+  const f = it.legs[0], l = it.legs[it.legs.length - 1], name = a => AIRLINE_NAME[a] || a;
+  return `${name(f.air)} ${f.num}${it.legs.length > 1 ? ` via ${f.to}` : ''}, ${clock(it.dep, AIRPORTS[f.from]?.[3])} to ${clock(it.arr, AIRPORTS[l.to]?.[3])}`;
+}
+function planCard(p) {
+  const H = prefs.home, day = (t, tz) => niceDate(dateInZone(t, tz), { weekday: 'short' });
+  const steps = [];
+  const fly = (from, to, list, more) => { const its = list.slice().sort(bestFirst); return `<li class="fly"><b>${day(its[0].dep, AIRPORTS[from]?.[3])}</b><span>Fly ${from} to ${to}: ${esc(itinShort(its[0]))}${its.length + (more || 0) > 1 ? ` <span class="muted">(+${its.length - 1 + (more || 0)} more)</span>` : ''}</span></li>`; };
+  const night = g => `<li class="night"><b></b><span>Night in ${esc(placeName(g))}</span></li>`;
+  const ev = g => `<li class="ev"><b>${day(g.start, g.tz)} ${clock(g.start, g.tz)}</b><span><button class="link" type="button" data-do="wk-go" data-gid="${g.id}">${esc(eventName(g))}</button>, ${esc(g.venue)}</span></li>`;
+  const first = p.events[0], last = p.events[p.events.length - 1];
+  if (first.trip.kind !== 'local') {
+    steps.push(fly(H, first.trip.airport, first.trip.out));
+    if (first.trip.kind === 'before') steps.push(night(first));
+  }
+  p.events.forEach((g, i) => {
+    steps.push(ev(g));
+    const h = p.hops[i];
+    if (!h) return;
+    if (h.night) steps.push(night(g));
+    steps.push(h.kind === 'ground'
+      ? `<li><b></b><span>${h.miles < 3 ? 'Same area' : `About ${h.miles} miles`} to ${esc(placeName(p.events[i + 1]))}${h.miles < 3 ? '' : ', by car or transit'}</span></li>`
+      : fly(h.from, h.to, h.its, h.more));
+    // flying in the evening before a next-day event means a night in that city
+    const next = p.events[i + 1];
+    if (h.kind === 'fly' && dateInZone(h.its.slice().sort(bestFirst)[0].arr, AIRPORTS[h.to]?.[3]) < next.date) steps.push(night(next));
+  });
+  if (last.trip.kind === 'local') steps.push(`<li><b></b><span>Home: no flight needed</span></li>`);
+  else {
+    if (last.trip.backDay !== last.date) steps.push(night(last));
+    steps.push(fly(last.trip.airport, H, last.trip.back));
+  }
+  const cities = [...new Set(p.events.map(placeName))];
+  return `<div class="wk"><h4>${esc(cities.join(', then '))}</h4><ol class="wk-steps">${steps.join('')}</ol></div>`;
+}
+function weekendHTML(shown) {
+  if (!prefs.home || prefs.span < 2) return '';
+  const key = wkKey(shown);
+  if (wk.key !== key) { wk.key = key; wk.busy = false; wk.plans = null; }
+  let body;
+  if (wk.plans) body = wk.plans.length ? `<div class="pair-row">${wk.plans.map(planCard).join('')}</div>`
+    : `<p class="hint">No two events in these dates link up on ${esc(airlineText())}: the flights between them don't land in time. Try 7 days, or more airlines.</p>`;
+  else if (wk.busy) body = `<p class="hint">Finding plans…</p>`;
+  else if (!flightsDone) body = `<p class="hint">Waiting for the flight schedules.</p>`;
+  else body = `<button class="btn ghost" type="button" data-do="wk-find">Find weekend plans</button>`;
+  return `<div class="pairs weekend"><h3>Weekend plans <span class="muted">two or three events in one trip, with the flights between them</span></h3>${body}</div>`;
+}
+async function findWeekends() {
+  const shown = games.filter(passes), key = wkKey(shown);
+  wk.key = key; wk.busy = true; render();
+  const plans = await planWeekends(shown, prefs).catch(e => { console.error(e); return []; });
+  if (wk.key !== key) return;
+  wk.busy = false; wk.plans = plans; render();
+}
+
 function pairsHTML() {
   if (!pairs.length) return '';
   return `<div class="pairs"><h3>Two games, one trip</h3><div class="pair-row">${pairs.map(p => {
@@ -657,7 +717,7 @@ function render() {
     return;
   }
   if (prefs.view === 'map') { mapView(shown); return; }
-  $('pairs').innerHTML = pairsHTML();
+  $('pairs').innerHTML = weekendHTML(shown) + pairsHTML();
 
   const byTime = (a, b) => a.start - b.start;
   const left = Math.max(0, shown.length - listLimit);
@@ -817,6 +877,13 @@ function act(el) {
   const row = el.closest('.game'), g = row && games.find(x => x.id === row.dataset.id);
   switch (el.dataset.do) {
     case 'map-clear': mapPick = null; render(); break;
+    case 'wk-find': findWeekends(); break;
+    case 'wk-go': {
+      const id = el.dataset.gid;
+      open.add(id); listLimit = Math.max(listLimit, games.length); render();
+      document.querySelector(`.game[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      break;
+    }
     case 'toggle': if (g) { open.has(g.id) ? open.delete(g.id) : open.add(g.id); render(); } break;
     case 'save': if (g) { saved.has(g.venueKey) ? saved.delete(g.venueKey) : saved.add(g.venueKey); refilter(); } break;
     case 'stops': prefs.stops = true; replan(); break;
@@ -868,7 +935,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=21')
+  airportLoad ||= fetch('data/airports.json?v=22')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

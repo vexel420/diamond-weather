@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=21';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=22';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -250,7 +250,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=21').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=22').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -503,7 +503,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=21').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=22').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -790,7 +790,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set([prefs.home]);
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=21').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=22').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
@@ -904,6 +904,8 @@ function searchNow(F, T, from, to, day, notBefore, deadline, ok, stops) {
 
 // What the flights make possible for one game, through one airport. `find(from, to, day, notBefore, deadline)`
 // returns the itineraries leaving `from` on `day` (local), from the yearly-ish schedule or from a live check.
+// The first eight by departure, keeping a few nonstops even when one-stops leave earlier
+const top8 = list => [...new Set([...list.filter(i => i.legs.length === 1).slice(0, 3), ...list])].slice(0, 8).sort((a, b) => a.dep - b.dep);
 function tripFor(g, route, prefs, find, homeTz) {
   const A = route.a, day = g.date;
   const by = landBy(g, route, prefs);
@@ -925,7 +927,7 @@ function tripFor(g, route, prefs, find, homeTz) {
     }
   }
   const rank = { day: 4, red: 3.5, same: 3, before: 2, none: 0.5 }[kind] + Math.min(out.length, 9) / 10;
-  return { kind, airport: A, out: out.slice(0, 8), back: back.slice(0, 8), more: Math.max(0, out.length - 8), outDay, backDay, by, freeAt, rank };
+  return { kind, airport: A, out: top8(out), back: top8(back), more: Math.max(0, out.length - 8), outDay, backDay, by, freeAt, rank };
 }
 
 // kinds: local (no flight needed), day (there and back the same day), red (home on an overnight flight),
@@ -1111,6 +1113,75 @@ export function scoreGame(g, prefs) {
   g.best = g.tripScore == null
     ? Math.round(g.wxScore * 0.6 + g.transitScore * 0.4)
     : Math.round(g.wxScore * 0.5 + g.transitScore * 0.28 + g.tripScore * 0.22);
+}
+
+// ───────── Weekend plans: two or three events in a row, flying between them ─────────
+// Built from the same real schedules as single trips: home to the first event (that event's own trip), real
+// flights between event cities, and the last event's flights home. Events close together need no flight.
+// nonstop first, then the shortest trip, then the earliest
+export const bestFirst = (x, y) => x.legs.length - y.legs.length || (x.arr - x.dep) - (y.arr - y.dep) || x.dep - y.dep;
+const HOP_KINDS = new Set(['day', 'red', 'same', 'before', 'local']);
+function hopBetween(e, f, prefs, ok, who) {
+  const gapH = (f.start - (e.start + e.hours * 3600000)) / 3600000;
+  if (gapH < 1.5 || f.start - e.start > 44 * 3600000) return null;
+  const d = miles(e.lat, e.lon, f.lat, f.lon);
+  if (d < 60) return gapH >= 1.5 + d / 20 ? { kind: 'ground', miles: Math.round(d), night: f.date > e.date } : null;
+  let best = null;
+  const ra = e.info.routes.filter(r => ready(r.a) && tzOf(r.a)).slice(0, 2), rb = f.info.routes.filter(r => ready(r.a) && tzOf(r.a)).slice(0, 2);
+  for (const a of ra) for (const b of rb) {
+    if (a.a === b.a) continue;
+    const freeAt = e.start + (e.hours * 60 + EXIT + a.mins + CHECKIN) * 60000, by = landBy(f, b, prefs);
+    if (by <= freeAt) continue;
+    const d1 = dateInZone(freeAt, tzOf(a.a));
+    let its = (search(a.a, b.a, d1, freeAt, by, ok, prefs.stops, who) || []).slice();
+    for (let k = 1, day = addDays(d1, 1); k <= 1 && zonedTime(day, 0, tzOf(a.a)) < by; k++, day = addDays(day, 1))
+      its.push(...(search(a.a, b.a, day, zonedTime(day, prefs.earliest, tzOf(a.a)), by, ok, prefs.stops, who) || []));
+    if (!its.length) continue;
+    its.sort(bestFirst);
+    if (!best || its.length > best.its.length) best = { kind: 'fly', from: a.a, to: b.a, its: its.slice(0, 6), more: Math.max(0, its.length - 6), night: dateInZone(its[0].dep, tzOf(a.a)) > e.date };
+  }
+  return best;
+}
+export async function planWeekends(list, prefs, max = 6) {
+  if (!prefs.home || !ready(prefs.home)) return [];
+  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air), who = (prefs.airlines || []).join();
+  const cands = list.filter(g => g.lat != null && !g.tbd && !g.allDay && g.trip && HOP_KINDS.has(g.trip.kind) && g.info?.routes?.length
+      && !/postponed|cancel|suspended/i.test(g.status) && (g.trip.kind === 'local' || g.trip.back?.length || g.trip.out?.length))
+    .sort((a, b) => b.best - a.best).slice(0, 36).sort((a, b) => a.start - b.start);
+  const hops = new Map();   // "i>j": the way from event i to event j
+  let n = 0;
+  for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) {
+    if (cands[j].start - cands[i].start > 44 * 3600000) break;
+    if (cands[i].venueKey === cands[j].venueKey) continue;
+    const h = hopBetween(cands[i], cands[j], prefs, ok, who);
+    if (h) hops.set(`${i}>${j}`, h);
+    if (++n % 25 === 0) await new Promise(r => setTimeout(r));   // keep the page responsive
+  }
+  const starts = i => cands[i].trip.kind === 'local' || cands[i].trip.out?.length;
+  const ends = i => cands[i].trip.kind === 'local' || cands[i].trip.back?.length;
+  const plans = [];
+  const add = idx => {
+    const ev = idx.map(i => cands[i]), steps = idx.slice(1).map((j, k) => hops.get(`${idx[k]}>${j}`));
+    const avg = ev.reduce((s, g) => s + g.best, 0) / ev.length;
+    const score = avg + (ev.length === 3 ? 5 : 0) - (ev[0].trip.kind === 'before' ? 6 : 0) - steps.filter(h => h.night).length * 2 + (new Set(ev.map(g => g.sport)).size > 1 ? 2 : 0);
+    plans.push({ events: ev, hops: steps, score: Math.round(score) });
+  };
+  for (const [k] of hops) {
+    const [i, j] = k.split('>').map(Number);
+    if (!starts(i)) continue;
+    if (ends(j)) add([i, j]);
+    for (let m = j + 1; m < cands.length; m++) if (hops.has(`${j}>${m}`) && ends(m) && cands[m].start - cands[i].start <= 60 * 3600000) add([i, j, m]);
+  }
+  plans.sort((a, b) => b.score - a.score);
+  // variety: skip a plan whose events are all in one already chosen
+  const out = [];
+  for (const p of plans) {
+    if (out.some(q => p.events.every(g => q.events.includes(g)))) continue;
+    if (out.filter(q => q.events[0] === p.events[0]).length >= 2) continue;
+    out.push(p);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 // ───────── Two games, one trip ─────────

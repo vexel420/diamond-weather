@@ -42,6 +42,11 @@ The schedules come from the Department of Transportation's on-time records, whic
 months old, and cover domestic flights by American, Delta, United, Southwest, Alaska, JetBlue, Frontier and Allegiant
 (regional flights count under the airline they fly for). The site can't see seat loads.
 
+**Weekend plans** (with a home airport and 3 or 7 days shown): "Find weekend plans" links two or three events
+into one trip from the same schedules: your flight to the first event, real flights between event cities (or the
+drive, when they're close), the nights in between, and the flight home after the last one. Each step shows the best
+flight (nonstop first, then the shortest) and how many others work.
+
 Outside the US, the Department of Transportation publishes routes and monthly flight counts but no times. For a game
 or launch abroad the site lists the real routes on your airlines: nonstops, and one-stop routes through a US gateway
 where the same airline flies both legs, with how often each one runs. Check the times with the live check or your
