@@ -1,4 +1,4 @@
-name: Refresh rocket launches
+name: Refresh rocket launches and sky events
 on:
   schedule:
     - cron: '23 */6 * * *'
@@ -14,11 +14,15 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/build-launches.mjs
-      - name: Commit if a launch changed
+      - name: Sky events
+        if: ${{ !cancelled() }}
+        run: npm install --no-save --no-package-lock astronomy-engine@2.1.19 satellite.js@5.0.0 && node scripts/build-sky.mjs
+      - name: Commit if a launch or sky event changed
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/launches.json
+          git add data/launches.json data/sky.json
           git diff --cached --quiet && exit 0
-          git commit -m "Refresh rocket launches"
+          git commit -m "Refresh rocket launches and sky events"
           for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 10; done

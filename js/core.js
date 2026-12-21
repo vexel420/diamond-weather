@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=28';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=29';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -255,7 +255,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=29').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -463,6 +463,86 @@ export async function nextLaunchDate(after) {
 }
 export const launchUpdated = () => launchDb?.updated || null;
 
+// ───────── Sky events, saved by scripts/build-sky.mjs; each card goes to the viewing spot with the best forecast ─────────
+let skyDb = null;
+async function skyTable() {
+  if (!skyDb) {
+    skyDb = await getJSON('data/sky.json?v=29');
+    for (const [code, a] of Object.entries(skyDb.airports || {})) AIRPORTS[code] ||= a;
+  }
+  return skyDb;
+}
+const SKY_LABEL = { meteor: 'Meteor shower', moon: 'Full moon', lunar: 'Lunar eclipse', solar: 'Solar eclipse', planet: 'Planet', aurora: 'Northern lights', iss: 'Space Station' };
+const DARK_WEIGHT = { meteor: 1, aurora: 1, planet: 0.3, iss: 0.2 };   // how much light pollution and moonlight matter
+const nightOf = (k, t, tz) => dateInZone(k === 'solar' ? t : t - 6 * 3600000, tz);
+function skyCards(db, start, end) {
+  const out = [];
+  for (const e of db.events) {
+    const spots = e.s.map(([i, at, x]) => { const sp = db.spots[i], t = Date.parse(at); return { key: sp[0], name: sp[1], region: sp[2], lat: sp[3], lon: sp[4], tz: sp[5], dark: sp[6], ap: sp[7] || [], t, x: x || {}, date: nightOf(e.k, t, sp[5]) }; })
+      .filter(p => p.date >= start && p.date <= end);
+    if (!spots.length) continue;
+    out.push({
+      id: `k${e.id}`, sport: 'sky', tbd: false, allDay: false, status: '', label: SKY_LABEL[e.k], title: e.n,
+      major: !!(e.x.sup || e.x.zhr >= 50 || e.x.kp >= 6 || e.k === 'solar' || e.x.kind === 'total'),
+      away: null, home: null, indoor: false, roof: '', hours: e.k === 'iss' ? 1 : 2, note: '', affiliate: '', teamLink: null, price: null,
+      sky: { kind: e.k, x: e.x, spots }
+    });
+  }
+  return out;
+}
+function skyScore(g, p, homes) {
+  const f = p.f, w = DARK_WEIGHT[g.sky.kind] || 0;
+  let s = f ? 100 - f.cc * 0.85 - f.pop * 0.35 - (f.vis != null && f.vis < 16000 ? (16000 - f.vis) / 16000 * 30 : 0) : 60;
+  s -= w * ((p.dark - 1) * 10 + (g.sky.x.moon || 0) * 0.15);
+  if (p.x.o) s += (p.x.o - 30) * 0.3;
+  if (p.x.el) s += (p.x.el - 30) / 4;
+  if (p.x.alt != null && p.x.alt < 15) s -= 10;
+  p.mi = homes.length ? Math.min(...homes.filter(h => AIRPORTS[h]).map(h => miles(AIRPORTS[h][1], AIRPORTS[h][2], p.lat, p.lon))) : null;
+  if (Number.isFinite(p.mi)) s -= Math.min(45, p.mi / 80); else p.mi = null;
+  return Math.max(0, Math.min(100, Math.round(s)));
+}
+function setSpot(g, p) {
+  Object.assign(g, { venue: p.name, venueKey: `k${p.key}`, city: p.region, lat: p.lat, lon: p.lon, tz: p.tz, start: p.t, date: dateInZone(p.t, p.tz),
+    info: skyInfo(p) });
+}
+function skyInfo(p) {
+  const routes = p.ap.filter(([c]) => AIRPORTS[c]).map(([c, mi]) => ({ a: c, mins: driveMin(mi), how: `About ${mi} miles from ${AIRPORTS[c][0]} to ${p.name}. Plan on a rental car.` }));
+  return routes.length ? { city: p.region, drive: true, level: 1, routes } : null;
+}
+export async function loadSky(start, end, homes) {
+  const db = await skyTable();
+  const list = skyCards(db, start, end);
+  if (!list.length) return list;
+  // cloud, rain and visibility at viewing time at every spot within the forecast's reach
+  const today = new Date().toISOString().slice(0, 10), last = addDays(today, 15);
+  const all = list.flatMap(g => g.sky.spots);
+  const want = all.filter(p => p.date <= last);
+  const places = [...new Map(want.map(p => [p.key, p])).values()];
+  if (places.length) {
+    const hourly = await hourlyFor('https://api.open-meteo.com/v1/forecast', places,
+      `hourly=cloud_cover,precipitation_probability,visibility&start_date=${today}&end_date=${addDays(last, 1)}&timezone=GMT`);
+    const by = new Map(places.map((p, i) => [p.key, hourly[i]]));
+    for (const p of want) {
+      const h = by.get(p.key); if (!h) continue;
+      const k = h.time.indexOf(hourKey(Math.round(p.t / 3600000) * 3600000));
+      if (k >= 0 && h.cloud_cover[k] != null) p.f = { cc: Math.round(h.cloud_cover[k]), pop: Math.round(h.precipitation_probability?.[k] ?? 0), vis: h.visibility?.[k] ?? null };
+    }
+  }
+  for (const g of list) {
+    for (const p of g.sky.spots) p.score = skyScore(g, p, homes);
+    g.sky.spots.sort((a, b) => b.score - a.score || (a.mi ?? 0) - (b.mi ?? 0));
+    g.sky.spots = g.sky.spots.slice(0, 6);
+    setSpot(g, g.sky.spots[0]);
+  }
+  return list;
+}
+export async function nextSkyDate(after) {
+  const db = await skyTable();
+  const days = db.events.flatMap(e => e.s.map(([i, at]) => nightOf(e.k, Date.parse(at), db.spots[i][5]))).filter(d => d > after).sort();
+  return days[0] || null;
+}
+export const skyCloudText = f => !f ? null : `${f.pop >= 50 ? 'Rain likely' : f.cc <= 10 ? 'Clear' : f.cc <= 35 ? 'Mostly clear' : f.cc <= 70 ? 'Partly cloudy' : 'Cloudy'}, ${f.cc}% cloud`;
+
 // ───────── Broadway, theater and stand-up comedy, from SeatGeek with the user's own client ID ─────────
 // Each kind is a SeatGeek category, found by name so a renamed or renumbered category still matches.
 const SG = 'https://api.seatgeek.com/2';
@@ -507,7 +587,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=29').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -742,6 +822,11 @@ export function scoreWeather(g) {
   }
   if (!g.wx && covered) g.wx = { val: g.indoor ? 80 : 85, bare: true, sky: 'indoor' };
   g.wxScore = g.wx ? g.wx.val : 45;
+  if (g.sky) {   // a sky event goes by the clouds at the best spot, not by how warm it is
+    const p = g.sky.spots[0];
+    if (g.wx) { g.wx.val = g.wx.outdoor = p.score; if (p.f) g.wx.cond = skyCloudText(p.f); }
+    g.wxScore = p.score;
+  }
 }
 
 export function weatherGrade(g) {
@@ -802,7 +887,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=28').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=29').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
@@ -1313,7 +1398,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=28').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=29').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));
