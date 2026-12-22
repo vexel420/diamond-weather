@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=29';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=30';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=29';
+} from './core.js?v=30';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -571,11 +571,15 @@ function skyFacts(g) {
   return f;
 }
 function skyHTML(g) {
-  const rows = g.sky.spots.map((p, i) => `<li class="${i ? '' : 'yes'}"><span><b><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener">${esc(p.name)}</a></b>, ${esc(p.region)}. ${clock(p.t, p.tz, true)}${g.sky.kind === 'iss' && p.x.el ? `, ${p.x.el}° high` : ''}.
-    ${esc(skyCloudText(p.f) || 'No forecast yet')}${p.f?.pop >= 20 && p.f.pop < 50 ? `, ${p.f.pop}% rain` : ''}. ${DARK_WORD[p.dark]}${p.mi != null ? `, ${Math.round(p.mi).toLocaleString('en-US')} mi from home` : ''}.</span></li>`).join('');
-  return `<div class="block"><h4>The sky</h4>
-    <p class="hint" style="margin-bottom:10px">${esc(skyFacts(g).join(' · '))}</p>
-    <div class="plan"><ul>${rows}</ul></div></div>`;
+  const tone = p => !p.f ? '' : p.f.cc <= 35 && p.f.pop < 30 ? 'good' : p.f.cc <= 70 && p.f.pop < 50 ? 'warn' : 'bad';
+  const rows = g.sky.spots.map((p, i) => `<li${i ? '' : ' class="best"'}><span class="rk">${i + 1}</span><div>
+    <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener"><b>${esc(p.name)}</b></a> <span class="rg">${esc(p.region)}</span>
+    <div class="sm"><span class="sk ${tone(p)}">${esc(skyCloudText(p.f) || 'No forecast yet')}${p.f?.pop >= 20 && p.f.pop < 50 ? `, ${p.f.pop}% rain` : ''}</span>
+    <span>${clock(p.t, p.tz, true)}${g.sky.kind === 'iss' && p.x.el ? `, ${p.x.el}° high` : ''}</span><span>${DARK_WORD[p.dark]}</span>${p.mi != null ? `<span>${Math.round(p.mi).toLocaleString('en-US')} mi from home</span>` : ''}</div></div></li>`).join('');
+  const facts = skyFacts(g);
+  return `<div class="block"><h4>Where to watch</h4>
+    ${facts.length ? `<p class="hint" style="margin-bottom:10px">${esc(facts.join(' · '))}</p>` : ''}
+    <ol class="spots">${rows}</ol></div>`;
 }
 
 // ───────── Share and calendar ─────────
@@ -738,13 +742,14 @@ function cardHTML(g, rank, showDate) {
   const t = ticketLinks(g);
   const detail = !isOpen ? '' : `<div class="detail">
       <div>
+        ${g.sky ? skyHTML(g) : ''}
         ${g.indoor ? '' : `<div class="block"><h4>Hour by hour${g.multiDay ? `, ${shortDate(g.date)}` : ''} at ${esc(g.venue)}</h4>${hoursHTML(g)}</div>`}
         ${g.multiDay ? `<div class="block"><h4>Day by day, 10 AM to 6 PM</h4>${dailyHTML(g)}</div>` : ''}
         <div class="block"><h4>Flights</h4>${planHTML(g)}</div>
       </div>
       <div>
         <div class="block"><h4>Airport to the ${PLACE_WORD[g.sport] || 'venue'}</h4>${routesHTML(g)}</div>
-        ${g.launch ? launchHTML(g, isSaved) : g.sky ? skyHTML(g) : `<div class="block"><h4>Tickets${g.price != null ? `, from $${g.price} on ${esc(g.priceSrc || 'SeatGeek')}` : ''}</h4>
+        ${g.launch ? launchHTML(g, isSaved) : g.sky ? '' : `<div class="block"><h4>Tickets${g.price != null ? `, from $${g.price} on ${esc(g.priceSrc || 'SeatGeek')}` : ''}</h4>
           ${tt ? `<p class="buy ${tt.level}">${buyText(g, tt)}</p>` : ''}
           ${g.note ? `<p class="hint" style="margin-bottom:10px">${esc(g.note)}</p>` : ''}
           ${w ? `<p class="hint" style="margin-bottom:10px">Watching since ${esc(new Date(w.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}, when it was $${w.price}. Copy your alert settings again (Trip settings) so the daily check knows.</p>` : ''}
@@ -779,7 +784,7 @@ function cardHTML(g, rank, showDate) {
       <div class="who">
         <div class="eyebrow">${when}${tags.join('')}</div>
         <div class="teams">${g.title ? `<span class="t title">${esc(g.title)}</span>` : `${teamHTML(g.away)}<span class="at">at</span>${teamHTML(g.home)}`}</div>
-        <div class="venue">${esc(g.venue)}${g.city ? ', ' + esc(g.city) : ''}${g.multiDay ? `, ${shortDate(g.first)} to ${shortDate(g.last)}` : ''}${isSaved ? ', saved' : ''}</div>
+        <div class="venue${g.sky ? ' sky-line' : ''}">${g.sky ? `Best view: <b>${esc(g.venue)}</b>, ${esc(g.city)}${g.sky.spots.length > 1 ? ` · ${g.sky.spots.length - 1} more spot${g.sky.spots.length > 2 ? 's' : ''}` : ''}` : `${esc(g.venue)}${g.city ? ', ' + esc(g.city) : ''}`}${g.multiDay ? `, ${shortDate(g.first)} to ${shortDate(g.last)}` : ''}${isSaved ? ', saved' : ''}</div>
       </div>
       <div class="facts">${weatherFact(g)}${transitFact(g)}${tripFact(g)}</div>
       ${priceFact(g)}
@@ -1226,7 +1231,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=29')
+  airportLoad ||= fetch('data/airports.json?v=30')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

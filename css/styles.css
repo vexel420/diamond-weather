@@ -411,3 +411,14 @@ dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
 .vchip[aria-pressed=true] { border-color: var(--good); background: var(--good-wash); }
 .vchip[aria-pressed=true] .ck { background: var(--good); border-color: var(--good); }
 #checklistBtn { justify-self: start; }
+.venue b { color: var(--ink); font-weight: 600; }
+.spots { list-style: none; padding: 0; display: grid; gap: 10px; }
+.spots li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; color: var(--sub); }
+.spots .rk { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--line); color: var(--sub); }
+.spots .best .rk { background: var(--good); color: #fff; }
+.spots a { color: var(--ink); text-decoration: none; } .spots a:hover b { text-decoration: underline; }
+.spots .rg { font-size: 13px; }
+.spots .sm { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: 13px; align-items: center; }
+.spots .sk { padding: 1px 7px; border-radius: 6px; background: var(--line); color: var(--ink); font-weight: 500; }
+.spots .sk.good { background: var(--good-wash); color: var(--good); } .spots .sk.warn { background: var(--warn-wash); color: var(--warn); } .spots .sk.bad { background: var(--bad-wash); color: var(--bad); }
+.venue.sky-line { white-space: normal; }
