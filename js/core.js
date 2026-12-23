@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=30';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=31';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -255,7 +255,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=30').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=31').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -467,7 +467,7 @@ export const launchUpdated = () => launchDb?.updated || null;
 let skyDb = null;
 async function skyTable() {
   if (!skyDb) {
-    skyDb = await getJSON('data/sky.json?v=30');
+    skyDb = await getJSON('data/sky.json?v=31');
     for (const [code, a] of Object.entries(skyDb.airports || {})) AIRPORTS[code] ||= a;
   }
   return skyDb;
@@ -531,7 +531,8 @@ export async function loadSky(start, end, homes) {
   for (const g of list) {
     for (const p of g.sky.spots) p.score = skyScore(g, p, homes);
     g.sky.spots.sort((a, b) => b.score - a.score || (a.mi ?? 0) - (b.mi ?? 0));
-    g.sky.spots = g.sky.spots.slice(0, 6);
+    g.sky.all = g.sky.spots;
+    g.sky.spots = g.sky.all.slice(0, 6);
     setSpot(g, g.sky.spots[0]);
   }
   return list;
@@ -587,7 +588,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=30').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=31').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -887,7 +888,7 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=30').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=31').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
@@ -1398,7 +1399,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=30').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=31').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));

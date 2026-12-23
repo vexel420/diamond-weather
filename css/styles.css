@@ -422,3 +422,9 @@ dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
 .spots .sk { padding: 1px 7px; border-radius: 6px; background: var(--line); color: var(--ink); font-weight: 500; }
 .spots .sk.good { background: var(--good-wash); color: var(--good); } .spots .sk.warn { background: var(--warn-wash); color: var(--warn); } .spots .sk.bad { background: var(--bad-wash); color: var(--bad); }
 .venue.sky-line { white-space: normal; }
+.skymap { height: 240px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 6px; z-index: 0; }
+.pin.sm { width: 14px; height: 14px; border-width: 2px; font-size: 9px; }
+.pin.home.sm { width: 18px; height: 18px; }
+.skykey { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--sub); margin-bottom: 10px; }
+.skykey i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--faint); margin-right: -8px; }
+.skykey i.g4 { background: var(--good); } .skykey i.g2 { background: var(--warn); } .skykey i.g1 { background: var(--bad); }

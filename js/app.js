@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=30';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=31';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=30';
+} from './core.js?v=31';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -570,16 +570,54 @@ function skyFacts(g) {
   if (kind === 'iss' && p.x.el) f.push(`${p.x.el}° high, ${p.x.from} to ${p.x.to}, ${p.x.min} min`);
   return f;
 }
+const skyTone = p => !p.f ? '' : p.f.cc <= 35 && p.f.pop < 30 ? 'good' : p.f.cc <= 70 && p.f.pop < 50 ? 'warn' : 'bad';
+const skyCast = g => g.sky.all.some(p => p.f);
 function skyHTML(g) {
-  const tone = p => !p.f ? '' : p.f.cc <= 35 && p.f.pop < 30 ? 'good' : p.f.cc <= 70 && p.f.pop < 50 ? 'warn' : 'bad';
   const rows = g.sky.spots.map((p, i) => `<li${i ? '' : ' class="best"'}><span class="rk">${i + 1}</span><div>
     <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener"><b>${esc(p.name)}</b></a> <span class="rg">${esc(p.region)}</span>
-    <div class="sm"><span class="sk ${tone(p)}">${esc(skyCloudText(p.f) || 'No forecast yet')}${p.f?.pop >= 20 && p.f.pop < 50 ? `, ${p.f.pop}% rain` : ''}</span>
+    <div class="sm"><span class="sk ${skyTone(p)}">${esc(skyCloudText(p.f) || 'No forecast yet')}${p.f?.pop >= 20 && p.f.pop < 50 ? `, ${p.f.pop}% rain` : ''}</span>
     <span>${clock(p.t, p.tz, true)}${g.sky.kind === 'iss' && p.x.el ? `, ${p.x.el}° high` : ''}</span><span>${DARK_WORD[p.dark]}</span>${p.mi != null ? `<span>${Math.round(p.mi).toLocaleString('en-US')} mi from home</span>` : ''}</div></div></li>`).join('');
   const facts = skyFacts(g);
   return `<div class="block"><h4>Where to watch</h4>
     ${facts.length ? `<p class="hint" style="margin-bottom:10px">${esc(facts.join(' · '))}</p>` : ''}
+    <div class="skymap" data-id="${esc(g.id)}"></div>
+    <p class="skykey">${skyCast(g) ? '<i class="g4"></i>Clear <i class="g2"></i>Some cloud <i class="g1"></i>Cloudy or rain' : '<i class="g4"></i>Dark sky <i class="g2"></i>Rural sky <i></i>Some light pollution'}</p>
     <ol class="spots">${rows}</ol></div>`;
+}
+
+// A small map in each open sky card: every spot the event can be seen from, the top spots numbered.
+// Colored by the forecast once it reaches the date, by sky darkness before that.
+let skyMaps = [];
+function drawSkyMaps() {
+  skyMaps = skyMaps.filter(m => m.getContainer().isConnected || (m.remove(), false));
+  const els = [...document.querySelectorAll('.skymap')].filter(el => !el.dataset.on);
+  if (!els.length) return;
+  loadLeaflet().then(L => {
+    for (const el of els) {
+      const g = games.find(x => x.id === el.dataset.id);
+      if (!el.isConnected || el.dataset.on || !g?.sky) continue;
+      el.dataset.on = '1';
+      const m = L.map(el, { worldCopyJump: true, scrollWheelZoom: false });
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
+      const cast = skyCast(g), fit = [];
+      for (const p of g.sky.all) {
+        const rank = g.sky.spots.indexOf(p), big = rank >= 0, size = big ? 24 : 14;
+        const t = cast ? skyTone(p) : { 1: 'good', 2: 'warn' }[p.dark] || '';
+        const html = `<span class="pin ${{ good: 'g4', warn: 'g2', bad: 'g1' }[t] || ''}${big ? '' : ' sm'}${rank === 0 ? ' on' : ''}">${big ? rank + 1 : ''}</span>`;
+        L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), title: `${p.name}, ${p.region}`, zIndexOffset: big ? 1000 - rank : 0 })
+          .bindPopup(`<b>${esc(p.name)}</b>, ${esc(p.region)}<br>${esc(skyCloudText(p.f) || DARK_WORD[p.dark])}<br>${clock(p.t, p.tz, true)}`).addTo(m);
+        if (big) fit.push([p.lat, p.lon]);
+      }
+      for (const code of homesOf(prefs)) {
+        const H = AIRPORTS[code];
+        if (!H) continue;
+        L.marker([H[1], H[2]], { icon: L.divIcon({ className: '', html: '<span class="pin home sm">✈</span>', iconSize: [18, 18], iconAnchor: [9, 9] }), title: `Home: ${code}`, interactive: false }).addTo(m);
+        if (fit.length && miles(H[1], H[2], fit[0][0], fit[0][1]) < 2500) fit.push([H[1], H[2]]);
+      }
+      if (fit.length === 1) m.setView(fit[0], 7); else m.fitBounds(fit, { padding: [24, 24], maxZoom: 7 });
+      skyMaps.push(m);
+    }
+  }).catch(e => console.warn(e));
 }
 
 // ───────── Share and calendar ─────────
@@ -824,6 +862,7 @@ function mapView(shown) {
   list.innerHTML = picked
     ? `<div class="map-head"><h3>${esc(picked[0].venue)}${picked[0].city ? `, ${esc(picked[0].city)}` : ''}</h3><button class="link" type="button" data-do="map-clear">Clear</button></div><div class="cards">${picked.map(g => cardHTML(g, 0, prefs.span > 1)).join('')}</div>`
     : '';
+  drawSkyMaps();
   loadLeaflet().then(L => {
     if (prefs.view !== 'map' || wrap.hidden) return;
     if (!map) {
@@ -1020,6 +1059,7 @@ function render() {
     list.innerHTML = `<div class="cards">${l.map((g, i) => cardHTML(g, prefs.sort === 'best' ? i + 1 : 0, prefs.span > 1)).join('')}</div>` + more;
   }
 
+  drawSkyMaps();
   const foot = $('foot'); foot.hidden = false;
   const upd = nhlUpdated();
   foot.innerHTML = `<p>Land-by times allow ${DEPLANE} minutes to get off the plane, the transit ride, and ${spare(prefs.cushion)} to spare before the start; change the spare time in Trip settings.</p>
@@ -1231,7 +1271,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=30')
+  airportLoad ||= fetch('data/airports.json?v=31')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
