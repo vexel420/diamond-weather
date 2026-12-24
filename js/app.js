@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=31';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=32';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=31';
+} from './core.js?v=32';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,10 +14,11 @@ const TABS = {
   pro: [['mlb', 'MLB'], ['aaa', 'Triple-A'], ['nhl', 'NHL'], ['nba', 'NBA'], ['nfl', 'NFL'], ['mls', 'MLS'], ['wnba', 'WNBA'], ['nwsl', 'NWSL'],
     ['golf', 'Golf'], ['tennis', 'Tennis'], ['racing', 'Racing']],
   college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']],
-  events: [['launch', 'Rocket launches'], ['sky', 'Sky events'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy'], ['concert', 'Concerts']]
+  events: [['launch', 'Rocket launches'], ['sky', 'Sky events'], ['airshow', 'Airshows'], ['festival', 'Festivals'], ['park', 'Park events'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy'], ['concert', 'Concerts']]
 };
 const ALL_SPORTS = [...TABS.pro, ...TABS.college, ...TABS.events].map(x => x[0]);
 const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
+const NO_PRICE = new Set(['launch', 'sky', 'airshow', 'festival', 'park']);   // free to watch, or no price feed
 const noun = (n = 2) => prefs.tab === 'events' ? (n === 1 ? 'event' : 'events') : (n === 1 ? 'game' : 'games');
 const tabSports = () => prefs.tab === 'fav' ? favSports() : TABS[prefs.tab].map(x => x[0]);
 const activeSports = () => prefs.tab === 'fav' ? favSports() : prefs.sports.filter(s => tabSports().includes(s));
@@ -89,13 +90,13 @@ const deg = f => prefs.units === 'both' ? `${Math.round(f)}°F / ${toC(f)}°C` :
 const bigTemp = f => prefs.units === 'both' ? `${Math.round(f)}°F<small>${toC(f)}°C</small>` : `${tMain(f)}°`;
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
 const LEAGUE_NAME = Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events].map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
-const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch', sky: 'Sky event', concert: 'Concert' };
+const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch', sky: 'Sky event', airshow: 'Airshow', festival: 'Festival', park: 'Park event', concert: 'Concert' };
 const START_WORD = { mlb: 'first pitch', aaa: 'first pitch', nhl: 'puck drop', nba: 'tip-off', nfl: 'kickoff', mls: 'kickoff', wnba: 'tip-off', nwsl: 'kickoff',
   golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch',
-  launch: 'liftoff', sky: 'peak viewing', broadway: 'curtain', theater: 'curtain', comedy: 'the show', concert: 'the show' };
+  launch: 'liftoff', sky: 'peak viewing', airshow: 'the show', festival: 'the start', park: 'the start', broadway: 'curtain', theater: 'curtain', comedy: 'the show', concert: 'the show' };
 const PLACE_WORD = { mlb: 'ballpark', aaa: 'ballpark', nhl: 'arena', nba: 'arena', nfl: 'stadium', mls: 'stadium', wnba: 'arena', nwsl: 'stadium',
   golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark',
-  launch: 'viewing spots', sky: 'viewing spot', broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
+  launch: 'viewing spots', sky: 'viewing spot', airshow: 'show site', festival: 'festival', park: 'park', broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
 
 const ICON = {
   clear: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
@@ -132,6 +133,9 @@ const SOURCES = [
   { label: 'College baseball', sports: ['cbase'], load: (a, b) => loadEspn('cbase', a, b), next: e => nextEspnDate('cbase', e) },
   { label: 'Rocket launch', sports: ['launch'], load: loadLaunches, next: nextLaunchDate },
   { label: 'Sky events', sports: ['sky'], load: (a, b) => loadSky(a, b, homesOf(prefs)), next: nextSkyDate },
+  { label: 'Airshows', sports: ['airshow'], load: (a, b) => loadTournaments('airshow', a, b), next: e => nextEventDate('airshow', e) },
+  { label: 'Festivals', sports: ['festival'], load: (a, b) => loadTournaments('festival', a, b), next: e => nextEventDate('festival', e) },
+  { label: 'Park events', sports: ['park'], load: (a, b) => loadTournaments('park', a, b), next: e => nextEventDate('park', e) },
   // shows come from SeatGeek and need the user's own free client ID; there's no calendar to look ahead with
   { label: 'Broadway', sports: ['broadway'], load: (a, b) => loadShows('broadway', a, b, prefs.sgKey), next: async () => null },
   { label: 'Theater', sports: ['theater'], load: (a, b) => loadShows('theater', a, b, prefs.sgKey), next: async () => null },
@@ -231,7 +235,7 @@ function passes(g) {
     if (prefs.trip === 'day' && !(k === 'day' || k === 'red' || k === 'early' || k === 'local')) return false;
     if (prefs.trip === 'same' && !(k === 'day' || k === 'red' || k === 'early' || k === 'same' || k === 'local')) return false;
   }
-  if (prefs.maxPrice < DEFAULTS.maxPrice && hasPrices() && g.sport !== 'launch' && g.sport !== 'sky' && (g.price == null || g.price > prefs.maxPrice)) return false;   // watching a launch is free
+  if (prefs.maxPrice < DEFAULTS.maxPrice && hasPrices() && !NO_PRICE.has(g.sport) && (g.price == null || g.price > prefs.maxPrice)) return false;   // watching a launch is free
   const wxOn = prefs.minTemp > DEFAULTS.minTemp || prefs.maxTemp < DEFAULTS.maxTemp || prefs.maxRain < DEFAULTS.maxRain;
   if (!wxOn) return true;
   if ((g.indoor || g.roof) && prefs.coverPass) return true;
@@ -417,7 +421,7 @@ function planHTML(g) {
   const tzOf = code => AIRPORTS[code][3];
   const place = PLACE_WORD[g.sport] || 'venue';
   const li = [];
-  if (g.allDay) li.push(`<li><span>Play runs all day. These times get you there for ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
+  if (g.allDay) li.push(`<li><span>${['golf', 'tennis', 'racing'].includes(g.sport) ? 'Play runs all day' : 'It runs all day'}. These times get you there for ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
   if (g.tbd) li.push(`<li class="no"><span>${g.timeLost ? `ESPN isn't giving the ${startWord(g)} time right now` : `The ${startWord(g)} time hasn't been announced`}, so these times assume ${clock(g.start, g.tz)}. Check the time before you book.</span></li>`);
   li.push(`<li class="yes"><span><b>Land at ${esc(AIRPORTS[arr.a][0])} (${arr.a}) by ${clock(arr.by, tzOf(arr.a))}.</b> That allows ${DEPLANE} min to get off the plane, about ${arr.mins} min to the ${place}, and ${spare(prefs.cushion)} to spare before ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
   const others = g.arrivals.filter(x => x.a !== arr.a);
@@ -999,7 +1003,7 @@ function render() {
   }
   if (!activeSports().length) {
     count.textContent = '';
-    list.innerHTML = prefs.tab === 'events' ? `<div class="empty"><h3>Pick a kind of event</h3><p>Tap All, or turn on rocket launches, sky events, Broadway, theater, comedy or concerts above.</p></div>`
+    list.innerHTML = prefs.tab === 'events' ? `<div class="empty"><h3>Pick a kind of event</h3><p>Tap All, or turn on rocket launches, sky events, airshows, festivals, park events, Broadway, theater, comedy or concerts above.</p></div>`
       : `<div class="empty"><h3>Pick a sport</h3><p>Tap All, or turn on any sport above, to see what's on.</p></div>`;
     return;
   }
@@ -1021,7 +1025,7 @@ function render() {
   }
 
   const shown = games.filter(passes);
-  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${s === 'launch' ? (n === 1 ? 'rocket launch' : 'rocket launches') : s === 'sky' ? (n === 1 ? 'sky event' : 'sky events') : s === 'concert' ? (n === 1 ? 'concert' : 'concerts') : SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
+  const bySport = activeSports().map(s => { const n = shown.filter(g => g.sport === s).length; return n ? `${n} ${s === 'launch' ? (n === 1 ? 'rocket launch' : 'rocket launches') : s === 'sky' ? (n === 1 ? 'sky event' : 'sky events') : ['airshow', 'festival', 'park'].includes(s) ? `${SPORT_NAME[s].toLowerCase()}${n === 1 ? '' : 's'}` : s === 'concert' ? (n === 1 ? 'concert' : 'concerts') : SPORT_NAME[s]}` : ''; }).filter(Boolean).join(', ');
   const events = shown.filter(g => g.title).length;
   const what = !events ? (shown.length === 1 ? 'game' : 'games') : events === shown.length ? (shown.length === 1 ? 'event' : 'events') : 'games and events';
   count.innerHTML = `<strong>${shown.length} ${what}</strong>, ${esc(range)}${bySport && activeSports().length > 1 ? ` <span class="muted">(${bySport})</span>` : ''}`;
@@ -1065,7 +1069,7 @@ function render() {
   foot.innerHTML = `<p>Land-by times allow ${DEPLANE} minutes to get off the plane, the transit ride, and ${spare(prefs.cushion)} to spare before the start; change the spare time in Trip settings.</p>
     <p>Best overall ranks games by weather, the airport-to-venue ride${prefs.home ? ' and how easy the flight is' : ''}. Weather looks at the hours you would be in your seat: a feels-like temperature between ${deg(65)} and ${deg(82)}, the highest rain chance, wind and storms. The temperature filters use either the actual or the feels-like temperature at the start, as you choose. Indoor and roofed venues are mostly shielded from it.</p>
     <p>Transit times are estimates without checked bags, written by hand; service thins out late, so check the last train before a night game. All times are local to the venue.</p>
-    ${prefs.tab === 'events' || games.some(g => g.launch || g.sky || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater, comedy and concert listings and prices come from SeatGeek; concerts at amphitheaters, stadiums and parks get the weather. Sky events are computed with Astronomy Engine; northern lights from NOAA's Kp forecast; Space Station passes from CelesTrak.</p>` : ''}
+    ${prefs.tab === 'events' || games.some(g => g.launch || g.sky || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater, comedy and concert listings and prices come from SeatGeek; concerts at amphitheaters, stadiums and parks get the weather. Airshows, festivals and park events are a hand-made list from each team's, festival's and park's announced dates. Sky events are computed with Astronomy Engine; northern lights from NOAA's Kp forecast; Space Station passes from CelesTrak.</p>` : ''}
     <p>Schedules from MLB, the NHL and ESPN${upd ? ` (NHL refreshed ${new Date(upd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, weather from Open-Meteo${hasPrices() ? `, prices from ${[...new Set(games.filter(g => g.price != null).map(g => g.priceSrc || 'SeatGeek'))].join(' and ')}` : ''}. College basketball covers Division I. ESPN lists only some college baseball games.</p>`;
 }
 
@@ -1271,7 +1275,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=31')
+  airportLoad ||= fetch('data/airports.json?v=32')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
