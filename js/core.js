@@ -1,5 +1,5 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=36';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=37';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -255,7 +255,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=36').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -383,7 +383,7 @@ export async function attachEspnPrices(list, start, end) {
 let eventDb = null;
 async function eventTable() {
   if (!eventDb) {
-    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=36').catch(() => ({ events: [] }))]);
+    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=37').catch(() => ({ events: [] }))]);
     eventDb = { ...a, events: [...a.events, ...b.events].sort((x, y) => x.s.localeCompare(y.s)) };
     for (const d of [a, b]) for (const [code, x] of Object.entries(d.airports || {})) AIRPORTS[code] ||= x;
   }
@@ -478,7 +478,7 @@ export const launchUpdated = () => launchDb?.updated || null;
 let skyDb = null;
 async function skyTable() {
   if (!skyDb) {
-    skyDb = await getJSON('data/sky.json?v=36');
+    skyDb = await getJSON('data/sky.json?v=37');
     for (const [code, a] of Object.entries(skyDb.airports || {})) AIRPORTS[code] ||= a;
   }
   return skyDb;
@@ -601,7 +601,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=36').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -863,11 +863,15 @@ const EXIT = 15, CHECKIN = 45;
 
 // The latest you can land at an airport and still be in your seat with time to spare.
 // Built only from the game time and the transit notes, so it needs no flight data.
-export const landBy = (g, route, prefs) => g.start - (DEPLANE + route.mins + (prefs.cushion ?? 45)) * 60000;
+export const landBy = (g, route, prefs) => g.start - (DEPLANE + (abroad(route.a) ? IMMIGRATION : 0) + route.mins + (prefs.cushion ?? 45)) * 60000;
 
 // ───────── Real flights, from the airlines' schedules (data/flights, built by scripts/build-flights.py) ─────────
 export const AIRLINE_NAME = { AA: 'American', DL: 'Delta', UA: 'United', WN: 'Southwest', AS: 'Alaska', B6: 'JetBlue', F9: 'Frontier',
   G4: 'Allegiant', NK: 'Spirit', HA: 'Hawaiian', SY: 'Sun Country' };
+// The airlines a trip may use: every one when none are ticked. "ABROAD" stands for all airlines based outside the US.
+const US_AIR = new Set(Object.keys(AIRLINE_NAME));
+export const okFor = prefs => air => !prefs.airlines?.length || prefs.airlines.includes(air) || (prefs.airlines.includes('ABROAD') && !US_AIR.has(air));
+AIRLINE_NAME.ABROAD = 'airlines abroad';
 export const OPERATOR_NAME = { OO: 'SkyWest', YX: 'Republic', '9E': 'Endeavor', MQ: 'Envoy', OH: 'PSA', C5: 'CommuteAir', G7: 'GoJet',
   ZW: 'Air Wisconsin', QX: 'Horizon', PT: 'Piedmont', YV: 'Mesa', EV: 'ExpressJet', CP: 'Compass', HA: 'Hawaiian', AS: 'Alaska' };
 const MIN_CONNECT = 45, MAX_CONNECT = 300;   // minutes allowed between connecting flights
@@ -893,6 +897,7 @@ export function loadFactor(from, to, carrier, month) {
   return v || null;
 }
 let zones = {};                              // every airport's time zone, for connections through any airport
+const places = new Map();                    // every airport's latitude and longitude
 let zonesLoaded = null;
 // The home airport and up to two more the person can start from: each trip uses whichever works best
 export const homesOf = prefs => [...new Set([prefs.home, ...(prefs.also || []).map(a => a?.code)].filter(Boolean))];
@@ -901,57 +906,148 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=36').then(d => { for (const a of d.list) zones[a[0]] = d.zones[a[6]]; }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=37').then(d => { for (const a of d.list) { zones[a[0]] = d.zones[a[6]]; places.set(a[0], [a[4], a[5]]); } }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
-  intlLoaded ||= getJSON('data/flights/intl.json', 15000, 1).then(d => {
+  // the routes abroad are a bigger download, so only when something on the list is outside the US
+  if (listed && [...codes].some(c => !listed.has(c))) intlLoaded ||= getJSON('data/flights/intl.json?v=37', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
-    for (const [o, dst, op, n, sold] of d.s) {
-      const row = { o, d: dst, op, n, sold };
+    Object.assign(AIRLINE_NAME, d.names);
+    for (const [o, dst, op, flights, full, seats, mins, since, sold] of d.s) {
+      const row = { o, d: dst, op, flights, full, seats, mins, since, sold: sold || [op] };
       if (!intl.from.has(o)) intl.from.set(o, []); intl.from.get(o).push(row);
       if (!intl.to.has(dst)) intl.to.set(dst, []); intl.to.get(dst).push(row);
     }
-  }).catch(() => {});
+    return getJSON('data/flights/onward.json?v=37', 15000, 1).then(x => { onward = x.to; }).catch(() => {});
+  }).catch(() => { intlLoaded = null; });
   await Promise.all([zonesLoaded, intlLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
 }
 export const scheduleMonth = home => ready(home)?.m || null;
-// International routes from the DOT's T-100 records: which airlines fly each route and how many flights a month.
-// They carry no times, so a trip abroad lists real routes to check rather than timed flights.
+// Trips abroad, from the DOT's T-100 records: every airline flying each route, how many flights in the event's month,
+// how full they run and how long they take. The records have no departure times, so a trip abroad works back from the
+// flight lengths to the latest moment to leave home.
 let intl = null, intlLoaded = null;
+let onward = {};        // { airport abroad: { airport it's reached from: [airlines] } }, from Wikipedia's airport pages
+const abroad = code => !!listed && !listed.has(code);
+const IMMIGRATION = 60, INTL_CONNECT = 120;   // minutes: passport control on landing, and changing to or from a long flight
 // flights a day across schedule rows, counting the days of the week each one runs
-const perDay = rows => Math.round(rows.reduce((n, x) => { let b = x[6], c = 0; while (b) { c += b & 1; b >>= 1; } return n + c; }, 0) / 7);
-function intlRoutes(H, A, ok) {
-  if (!intl) return null;
+const perDay = rows => rows.reduce((n, x) => { let b = x[6], c = 0; while (b) { c += b & 1; b >>= 1; } return n + c; }, 0) / 7;
+const DAYS_IN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// One nonstop route in one month: { air, op, daily, full, open (empty seats a day), mins, since }, one per airline
+function routeIn(row, mo, ok) {
+  const air = row.sold.filter(ok);
+  if (!air.length || !row.mins) return null;
+  // a route that began since then has no flights that month yet: use its newest month and say so
+  const k = row.flights[mo] || !row.since ? mo : +intl.m.slice(5) - 1;
+  const n = row.flights[k];
+  if (n < 2) return null;
+  const daily = n / DAYS_IN[k], full = row.full[k] || null;
+  return { from: row.o, to: row.d, air, op: row.op, daily, full, open: daily * row.seats * (1 - (full || 85) / 100), mins: row.mins, since: k === mo ? 0 : row.since };
+}
+const byOpen = (x, y) => y.open - x.open;
+// Ways from `from` to `to`, where one end is a US airport with a schedule file and the other is abroad: nonstop, or
+// one stop at a US gateway. Each is a list of legs, and each leg lists the airlines flying it.
+function intlRoutes(H, A, mo, ok, stops, out) {
   const HF = ready(H);
-  const pick = row => row.sold.filter(ok);
-  const out = [], back = [];
-  // nonstop either way
-  for (const r of intl.from.get(H) || []) if (r.d === A && pick(r).length) out.push({ legs: [r], air: pick(r) });
-  for (const r of intl.to.get(H) || []) if (r.o === A && pick(r).length) back.push({ legs: [r], air: pick(r) });
-  // one stop: a US flight to a gateway on an airline that also sells the gateway's flight abroad
-  if (HF) {
-    for (const r of intl.to.get(A) || []) {
-      if (r.o === H) continue;
-      const air = pick(r).filter(c => (HF.dBy.get(r.o) || []).some(x => x[0] === c));
-      if (air.length) out.push({ via: r.o, legs: [r], air, daily: perDay((HF.dBy.get(r.o) || []).filter(x => air.includes(x[0]))) });
-    }
-    for (const r of intl.from.get(A) || []) {
-      if (r.d === H) continue;
-      const air = pick(r).filter(c => (HF.aBy.get(r.d) || []).some(x => x[0] === c));
-      if (air.length) back.push({ via: r.d, legs: [r], air, daily: perDay((HF.aBy.get(r.d) || []).filter(x => air.includes(x[0]))) });
-    }
+  if (!intl || !HF) return [];
+  const pool = (out ? intl.to : intl.from).get(A) || [], ways = new Map();
+  for (const row of pool) {
+    const r = routeIn(row, mo, ok), G = out ? row.o : row.d;
+    if (!r || (G !== H && !stops)) continue;
+    if (!ways.has(G)) ways.set(G, []);
+    ways.get(G).push(r);
   }
-  // one entry per gateway: different regional airlines on the same route add up
-  const merge = list => [...list.reduce((m, r) => {
-    const k = r.via || '', e = m.get(k);
-    if (!e) m.set(k, { ...r, legs: [...r.legs], air: [...r.air], n: r.legs[0].n });
-    else { e.legs.push(...r.legs); e.n += r.legs[0].n; e.air = [...new Set([...e.air, ...r.air])]; if (r.via) e.daily = perDay((HF[out.includes(r) ? 'dBy' : 'aBy'].get(k) || []).filter(x => e.air.includes(x[0]))); }
-    return m;
-  }, new Map()).values()];
-  // nonstops first, then the gateways that are easiest both ways (the less frequent of the two flights)
-  const ease = r => r.via ? Math.min(r.daily, r.n / 30) : r.n;
-  const order = (x, y) => (x.via ? 1 : 0) - (y.via ? 1 : 0) || ease(y) - ease(x);
-  return { out: merge(out).sort(order), back: merge(back).sort(order), m: intl.m };
+  const list = [];
+  for (const [G, longs] of ways) {
+    longs.sort(byOpen);
+    if (G === H) { list.push({ via: [], legs: [longs], mins: longs[0].mins, open: longs.reduce((n, r) => n + r.open, 0) }); continue; }
+    const rows = ((out ? HF.dBy : HF.aBy).get(G) || []).filter(x => ok(x[0]));
+    if (!rows.length || !tzOf(G)) continue;
+    const short = new Map();
+    for (const x of rows) { if (!short.has(x[0])) short.set(x[0], []); short.get(x[0]).push(x); }
+    const day = '2027-01-15', from = out ? H : G, to = out ? G : H;
+    const l0 = leg(rows[0], from, to, day), hop = (l0.arr - l0.dep) / 60000;
+    const shorts = [...short].map(([a, xs]) => {
+      const f = loadFactor(from, to, xs[0][8] || a, mo + 1);
+      return { from, to, air: [a], op: a, daily: perDay(xs), full: f, open: perDay(xs) * 120 * (1 - (f || 85) / 100), mins: hop };
+    }).sort(byOpen);
+    // leave out a rare flight when a daily one makes the same connection
+    if (shorts.some(s => s.daily >= 0.95)) shorts.splice(0, shorts.length, ...shorts.filter(s => s.daily >= 0.95));
+    // staying on one airline (or its regional partners) is simpler than changing airlines at the gateway
+    const same = shorts.some(s => longs.some(l => l.air.includes(s.air[0])));
+    const open = Math.min(longs.reduce((n, r) => n + r.open, 0), shorts.reduce((n, r) => n + r.open, 0)) * (same ? 1 : 0.5);
+    list.push({ via: [G], legs: out ? [shorts, longs] : [longs, shorts], mins: longs[0].mins + INTL_CONNECT + hop, open });
+  }
+  return list;
+}
+// Low-cost airlines rarely have staff-travel deals with others, so they come last
+const NO_DEALS = /ryanair|easyjet|wizz|jet2|\btui\b|volotea|transavia|vueling|smartwings|jetsmart|spring|peach|airasia|scoot|flyone|hisky|flyadeal|akasa|spicejet|sky airline|lion air|vietjet/i;
+// The last leg between two airports abroad: who flies it, with no counts or fullness, and a flight length worked out from the distance
+function onwardLeg(X, A, ok, out) {
+  const all = (onward[A]?.[X] || []).map(x => Array.isArray(x) ? { a: x[0], seasonal: 1 } : { a: x, seasonal: 0 }).filter(x => ok(x.a));
+  if (!all.length || !places.has(X) || !places.has(A)) return null;
+  const cheap = x => NO_DEALS.test(x.a) ? 1 : 0, year = all.filter(x => !x.seasonal), use = (year.length ? year : all).sort((x, y) => cheap(x) - cheap(y));
+  return { from: out ? X : A, to: out ? A : X, air: use.slice(0, 3).map(x => x.a), op: use[0].a, daily: null, full: null, mins: 45 + milesApart(places.get(X), places.get(A)) / 7.8,
+    seasonal: !year.length, odds: (year.length ? 1 : 0.3) * (cheap(use[0]) ? 0.3 : 1) };
+}
+const milesApart = ([a, b], [c, d]) => {
+  const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+  return 7917.6 * Math.asin(Math.sqrt(h));
+};
+// Every way there (or back), best first: direct from the US, and through another airport abroad
+const waysMemo = new Map();
+function waysAbroad(H, A, mo, prefs, ok, out) {
+  const direct = X => {
+    const k = [H, X, mo, out, prefs.stops, prefs.airlines].join('|');
+    if (!waysMemo.has(k)) waysMemo.set(k, intlRoutes(H, X, mo, ok, prefs.stops, out).sort((x, y) => y.open * Math.pow(0.8, y.mins / 60) - x.open * Math.pow(0.8, x.mins / 60)));
+    return waysMemo.get(k);
+  };
+  let list = direct(A).map(w => ({ ...w }));
+  if (prefs.stops) for (const X of Object.keys(onward[A] || {})) {
+    const last = onwardLeg(X, A, ok, out), w = last && direct(X)[0];
+    if (w) list.push({ via: out ? [...w.via, X] : [X, ...w.via], legs: out ? [...w.legs, [last]] : [[last], ...w.legs], mins: w.mins + INTL_CONNECT + last.mins, open: Math.min(w.open, 60) * last.odds });
+  }
+  // nonstops first, then the most open seats a day, counting each extra hour and each extra change against it
+  const best = Math.min(...list.map(x => x.mins));
+  list = list.filter(x => x.mins <= best + 480);
+  for (const x of list) x.worth = x.open * Math.pow(0.8, (x.mins - best) / 60) * Math.pow(0.5, x.via.length);
+  return list.sort((x, y) => (x.via.length ? 1 : 0) - (y.via.length ? 1 : 0) || y.worth - x.worth);
+}
+// The latest you can leave home and still land by `by`. Flights from the Americas to Europe, Africa and the Middle East
+// leave in the evening, so an earlier hour than that means the evening before; and little leaves in the small hours.
+function leaveFor(way, by) {
+  const east = c => AIRPORTS[c]?.[2] ?? places.get(c)?.[1];
+  let t = by;
+  for (let i = way.legs.length - 1; i >= 0; i--) {
+    const { from, to, mins } = way.legs[i][0], tz = tzOf(from);
+    t -= mins * 60000;
+    const d = dateInZone(t, tz);
+    if (mins > 330 && east(from) < -30 && east(to) > -15 && east(to) < 65) { if (t < zonedTime(d, 17 * 60, tz)) t = zonedTime(addDays(d, -1), 22 * 60, tz); }
+    else if (t < zonedTime(d, 5 * 60, tz)) t = zonedTime(addDays(d, -1), (mins > 330 ? 23 : 21) * 60, tz);
+    if (i) t -= INTL_CONNECT * 60000;
+  }
+  return Math.floor(t / 900000) * 900000;    // an estimate, so to the quarter hour
+}
+const longest = way => way.legs.reduce((a, b) => b[0].mins > a[0].mins ? b : a);
+function abroadTrip(g, route, prefs, H, ok) {
+  const A = route.a, tzA = tzOf(A), homeTz = tzOf(H), by = landBy(g, route, prefs);
+  const mo = +g.date.slice(5, 7) - 1;
+  const out = waysAbroad(H, A, mo, prefs, ok, true);
+  if (!out.length) return null;
+  for (const w of out) { w.leave = leaveFor(w, by); w.main = longest(w); }
+  // home: the same day only for a short flight with the afternoon left, otherwise the next day
+  const freeAt = g.start + (g.hours * 60 + EXIT + route.mins + CHECKIN + 45) * 60000;
+  const near = out[0].main[0].mins < 330 && out[0].via.length < 2;
+  const backDay = near && freeAt < zonedTime(g.date, 17 * 60, tzA) ? g.date : addDays(dateInZone(freeAt - 4 * 3600000, tzA), 1);
+  const back = waysAbroad(H, A, +backDay.slice(5, 7) - 1, prefs, ok, false);
+  const homeDay = back.length ? dateInZone(Math.max(zonedTime(backDay, 11 * 60, tzA), backDay === g.date ? freeAt : 0) + back[0].mins * 60000, homeTz) : null;
+  const first = out[0], hrs = first.mins / 60;
+  const seats = first.legs.map(l => Math.min(...l.map(r => r.full || 85)));
+  return { kind: 'routes', from: H, airport: A, mins: route.mins, out: out.slice(0, 8), back: back.slice(0, 8), more: Math.max(0, out.length - 8), by, leave: first.leave,
+    outDay: dateInZone(first.leave, homeTz), backDay, homeDay, month: intl.m,
+    // shorter trips and emptier flights are easier on standby
+    score: Math.max(20, Math.min(75, Math.round(74 - 1.6 * hrs - (Math.max(...seats) - 85) * 0.8 - (back.length ? 0 : 15)))),
+    rank: 1.2 + Math.max(0, 0.7 - hrs / 40) + Math.min(first.open, 200) / 2000 };
 }
 const tzOf = code => AIRPORTS[code]?.[3] || zones[code] || null;
 export const airportZone = tzOf;
@@ -1102,7 +1198,7 @@ export function planTrip(g, prefs) {
   g.trip = null;
   const homes = homesOf(prefs);
   if (!homes.length || !g.info?.routes?.length) return;
-  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
+  const ok = okFor(prefs);
   const opts = [];
   const live = liveDone.get(g.id);
   for (const H of homes) {
@@ -1121,9 +1217,8 @@ export function planTrip(g, prefs) {
         } catch (e) { if (!e.missing) throw e; }
       }
       if (!ready(H) || !ready(A) || !homeTz || !tzOf(A)) {
-        const r = ready(H) ? intlRoutes(H, A, ok) : null;
-        if (r && (r.out.length || r.back.length)) opts.push({ kind: 'routes', from: H, airport: A, out: r.out.slice(0, 6), back: r.back.slice(0, 6), month: r.m,
-          rank: (r.out.some(x => !x.via) ? 1.8 : 1.5) + Math.min(r.out.length, 9) / 100 - extra });
+        const r = intl && homeTz && tzOf(A) ? abroadTrip(g, route, prefs, H, ok) : null;
+        if (r) opts.push({ ...r, rank: r.rank - extra });
         else opts.push({ kind: 'nodata', from: H, airport: A, rank: -extra });
         continue;
       }
@@ -1249,7 +1344,7 @@ export async function checkLive(g, prefs, onStep) {
   const routes = (g.info?.routes || []).filter(r => AIRPORTS[r.a]);
   const route = routes.find(r => r.a === g.trip?.airport) || routes[0];
   if (!route) return null;
-  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air);
+  const ok = okFor(prefs);
   let calls = 0;
   for (let round = 0; round < 12; round++) {
     try {
@@ -1272,7 +1367,7 @@ export async function checkLive(g, prefs, onStep) {
 }
 export const liveChecked = id => liveDone.get(id) || null;
 export const TRIP_SCORE = { nodata: 50, routes: 55, local: 100, day: 100, red: 85, early: 80, same: 72, before: 40, none: 15 };
-export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', early: 'Day trip, leave early', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No schedule data', routes: 'Flights abroad: check times' };
+export const TRIP_LABEL = { local: 'Home game', day: 'Day trip', red: 'Day trip, red-eye home', early: 'Day trip, leave early', same: 'Fly in, home next day', before: 'Go the day before', none: 'No flights found', nodata: 'No route found', routes: 'Trip abroad' };
 export function scoreGame(g, prefs) {
   scoreWeather(g);
   g.level = g.info?.level || 0;
@@ -1281,6 +1376,7 @@ export function scoreGame(g, prefs) {
   planTrip(g, prefs);
   g.tripScore = g.trip ? (TRIP_SCORE[g.trip.kind] ?? null) : null;
   const t = g.trip;
+  if (t?.kind === 'routes') g.tripScore = t.score;
   // leaving early: the more of the event you'd see, the better; a shaky way home or storms on the way count against
   if (t?.kind === 'early') g.tripScore = Math.round(60 + 30 * (t.seen ?? 0.6));
   if (g.tripScore != null && t?.getHome && ['day', 'red', 'early'].includes(t.kind)) g.tripScore = Math.round(g.tripScore * ({ risky: 0.8, fair: 0.92 }[t.getHome.label] || 1));
@@ -1319,7 +1415,7 @@ function hopBetween(e, f, prefs, ok, who) {
 }
 export async function planWeekends(list, prefs, max = 6) {
   if (!homesOf(prefs).some(h => ready(h))) return [];
-  const ok = air => !prefs.airlines?.length || prefs.airlines.includes(air), who = (prefs.airlines || []).join();
+  const ok = okFor(prefs), who = (prefs.airlines || []).join();
   const cands = list.filter(g => g.lat != null && !g.tbd && !g.allDay && g.trip && HOP_KINDS.has(g.trip.kind) && g.info?.routes?.length
       && !/postponed|cancel|suspended/i.test(g.status) && (g.trip.kind === 'local' || g.trip.back?.length || g.trip.out?.length))
     .sort((a, b) => b.best - a.best).slice(0, 36).sort((a, b) => a.start - b.start);
@@ -1412,7 +1508,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=36').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));

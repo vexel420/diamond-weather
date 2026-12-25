@@ -124,7 +124,8 @@ const F1 = [
   [/singapore/i, 'Singapore', 'Singapore', 'Marina Bay Street Circuit'], [/united states|\bu\.?s\.? grand prix/i, 'Austin', 'Texas', 'Circuit of the Americas'],
   [/mexico/i, 'Mexico City', 'Mexico', 'Autódromo Hermanos Rodríguez'], [/são paulo|sao paulo|brazil/i, 'São Paulo', 'Brazil', 'Interlagos'],
   [/las vegas/i, 'Las Vegas', 'Nevada', 'Las Vegas Strip Circuit'], [/qatar/i, 'Lusail', 'Qatar', 'Lusail International Circuit'],
-  [/abu dhabi/i, 'Abu Dhabi', 'United Arab Emirates', 'Yas Marina Circuit']
+  [/abu dhabi/i, 'Abu Dhabi', 'United Arab Emirates', 'Yas Marina Circuit'],
+  [/portuguese/i, 'Portimão', 'Portugal', 'Algarve International Circuit'], [/turkish/i, 'Istanbul', 'Turkey', 'Istanbul Park']
 ];
 // NASCAR and IndyCar: names that do not say where the track is, then track towns by the name they go by
 const RACE_NAMES = [
@@ -198,8 +199,14 @@ const TENNIS = [
   [/monterrey/i, 'Monterrey', 'Mexico', ''], [/guadalajara/i, 'Guadalajara', 'Mexico', ''], [/cleveland|tennis in the land/i, 'Cleveland', 'Ohio', ''],
   [/korea open|seoul/i, 'Seoul', 'South Korea', ''], [/wuhan/i, 'Wuhan', 'China', ''], [/ningbo/i, 'Ningbo', 'China', ''],
   [/pan pacific/i, 'Tokyo', 'Japan', ''], [/osaka/i, 'Osaka', 'Japan', ''], [/guangzhou/i, 'Guangzhou', 'China', ''],
-  [/singapore/i, 'Singapore', 'Singapore', ''], [/chennai/i, 'Chennai', 'India', ''], [/jiangxi|jiujiang/i, 'Jiujiang', 'China', '']
+  [/singapore/i, 'Singapore', 'Singapore', ''], [/chennai/i, 'Chennai', 'India', ''], [/jiangxi|jiujiang/i, 'Jiujiang', 'China', ''],
+  [/thailand open|hua hin/i, 'Hua Hin', 'Thailand', ''], [/oeiras|jamor/i, 'Oeiras', 'Portugal', 'Jamor'], [/perth/i, 'Perth', 'Australia', ''],
+  [/sables d'olonne/i, "Les Sables-d'Olonne", 'France', ''], [/megasaray/i, 'Antalya', 'Turkey', 'Megasaray Tennis Academy'], [/dubrovnik/i, 'Dubrovnik', 'Croatia', ''],
+  [/generali open/i, 'Kitzbühel', 'Austria', ''], [/estoril/i, 'Estoril', 'Portugal', 'Clube de Ténis do Estoril'], [/mifel/i, 'Cabo San Lucas', 'Mexico', 'Cabo Sports Complex']
 ];
+// the Canadian Open's two halves swap cities each year: the men are in Toronto in odd years
+const CANADIAN = /omnium banque nationale|national bank open/i;
+const canadian = (label, y) => (label === 'ATP') === (y % 2 === 1) ? { city: 'Toronto', region: 'Canada', venue: 'Sobeys Stadium' } : { city: 'Montreal', region: 'Canada', venue: 'IGA Stadium' };
 const placeFrom = (table, name, y) => {
   const hit = table.find(r => r[0].test(name) && (!r[4] || r[4] === y)) || table.find(r => r[0].test(name) && !r[4]);
   return hit ? { city: hit[1], region: hit[2], venue: hit[3] } : null;
@@ -226,7 +233,7 @@ for (const [key, label, sport, league] of TOURS) {
         seen.add(`${league}:${e.id}`);
         const parts = String(e.venue?.displayName || '').split(',').map(s => s.trim()).filter(Boolean);
         const fromEspn = parts.length >= 2 ? { city: parts[parts.length - 2], region: parts[parts.length - 1], venue: parts.length > 2 ? parts.slice(0, -2).join(', ') : '' } : null;
-        const fromTable = placeFrom(TENNIS, e.name, +(e.date || '').slice(0, 4));
+        const y4 = +(e.date || '').slice(0, 4), fromTable = CANADIAN.test(e.name) ? canadian(label, y4) : placeFrom(TENNIS, e.name, y4);
         events.push({ key, label, id: e.id, name: e.name, start: e.date, end: e.endDate || e.date, timeValid: false,
           place: fromEspn ? { ...fromEspn, venue: fromEspn.venue || fromTable?.venue || '' } : fromTable, major: !!e.major });
       }
@@ -257,19 +264,29 @@ for (const [key, label, sport, league] of TOURS) {
 // ── 2) Place each event and find its airports ──
 const outPath = here('../data/events.json');
 const old = existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : { events: [] };
-const oldPlaces = new Map((old.events || []).filter(e => e.lat != null).map(e => [`${e.city}|${e.region}`, [e.lat, e.lon, e.tz]]));
+// places the geocoder gets wrong or doesn't know: another town of the same name, or a whole island
+const FIXED = {
+  'Southampton|Bermuda': [32.253, -64.863, 'Atlantic/Bermuda'], 'Halle|Germany': [52.061, 8.352, 'Europe/Berlin'], 'Hainan|China': [18.41, 110.06, 'Asia/Shanghai'],
+  'Lexington|Ohio': [40.69, -82.636, 'America/New_York'], 'Istanbul|Turkey': [40.952, 29.405, 'Europe/Istanbul'], 'Antalya|Turkey': [36.89, 30.71, 'Europe/Istanbul'], 'St. Simons Island|Georgia': [31.151, -81.37, 'America/New_York']
+};
+const GEO = 2;     // raise to look every place up again
+const oldPlaces = new Map((old.geo === GEO ? old.events : []).filter(e => e.lat != null).map(e => [`${e.city}|${e.region}`, [e.lat, e.lon, e.tz]]));
 const geo = new Map();
 async function locate(p) {
   const key = `${p.city}|${p.region}`;
+  if (FIXED[key]) { const [lat, lon, tz] = FIXED[key]; return { lat, lon, tz }; }
   if (oldPlaces.has(key)) { const [lat, lon, tz] = oldPlaces.get(key); return { lat, lon, tz }; }
   if (geo.has(key)) return geo.get(key);
-  const search = name => getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=50&language=en`).catch(() => ({}));
-  let d = await search(p.city);
-  if (!(d.results || []).length && /^St\.? /.test(p.city)) d = await search(p.city.replace(/^St\.? /, 'Saint '));
+  const search = name => getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=50&language=en`);
+  // a busy geocoder must not lose a place that was known last week
+  const lookup = async name => { for (const wait of [0, 10, 30, 60]) { if (wait) await sleep(wait * 1000); try { return await search(name); } catch { /* wait and ask again */ } } return null; };
+  let d = await lookup(p.city);
+  if (!d) { const was = (old.events || []).find(e => e.lat != null && `${e.city}|${e.region}` === key); return was ? { lat: was.lat, lon: was.lon, tz: was.tz } : null; }
+  if (!(d.results || []).length && /^St\.? /.test(p.city)) d = await lookup(p.city.replace(/^St\.? /, 'Saint ')) || {};
   const r = (p.region || '').toLowerCase().replace(/^usa$/, 'united states');
   const hits = d.results || [];
   const hit = hits.find(h => [h.admin1, h.country].some(x => (x || '').toLowerCase() === r))
-    || hits.find(h => r && ((h.country || '').toLowerCase().includes(r) || r.includes((h.country || '').toLowerCase()))) || (r ? null : hits[0]) || hits[0];
+    || hits.find(h => r && ((h.country || '').toLowerCase().includes(r) || r.includes((h.country || '').toLowerCase()))) || (r ? null : hits[0]);
   const loc = hit ? { lat: +hit.latitude.toFixed(3), lon: +hit.longitude.toFixed(3), tz: hit.timezone } : null;
   geo.set(key, loc);
   await sleep(120);
@@ -282,20 +299,60 @@ const miles = (aLat, aLon, bLat, bLon) => {
   return 2 * 3958.8 * Math.asin(Math.sqrt(h));
 };
 const BIG = new Set('ATL BOS BWI CLT DCA DEN DFW DAL DTW EWR FLL HOU IAD IAH JFK LAS LAX LGA MCO MDW MIA MSP ORD PDX PHL PHX SAN SEA SFO SLC STL BNA AUS OAK SMF MSY SAT MCI CLE PIT IND CMH CVG RDU MKE TPA MEM SDF JAX ABQ OMA BUF SJC RSW DJT YYZ YUL YVR LHR LGW MAD BCN FRA MUC CDG DUB MEX GRU SYD MEL DXB DOH SIN HND NRT ICN PEK PVG FCO MXP AMS ZRH VIE BRU'.split(' '));
+// Outside the US: airports with flights from the US first, then ones big enough to connect to
+const flightsDir = here('../data/flights/');
+const usAirports = new Set(JSON.parse(readFileSync(new URL('index.json', flightsDir), 'utf8')).airports);
+const CITIES = JSON.parse(readFileSync(here('airport-sizes.json'), 'utf8')).cities;
+const fromUS = {};
+for (const [o, d, , n] of JSON.parse(readFileSync(new URL('intl.json', flightsDir), 'utf8')).s) if (usAirports.has(o)) fromUS[d] = (fromUS[d] || 0) + n.reduce((a, b) => a + b, 0);
+// Airports across water or a closed border from places that look close: only for events within this many miles
+const APART = { BAH: 35, DOH: 60, PMI: 45, IBZ: 25, MAH: 30, BIA: 70, AJA: 70, BDA: 25, NAS: 25, DND: 10, JMK: 15, JTR: 15, JSI: 15, GCM: 25, UTP: 45, HBA: 60, LST: 60 };
+function airportsAbroad(near) {
+  const shut = near.some(x => x.a[0] !== 'UTP' && x.mi <= APART[x.a[0]]);
+  const can = near.filter(x => APART[x.a[0]] ? x.mi <= APART[x.a[0]] : !shut);
+  const us = x => fromUS[x.a[0]] || 0, pull = x => us(x) * Math.exp(-x.mi / 35);
+  const size = x => CITIES[x.a[0]] || 0;
+  let served = can.filter(x => us(x) >= 100 && x.mi <= 125).sort((x, y) => pull(y) - pull(x)).filter((x, i, l) => i < 2 && pull(x) >= 0.15 * pull(l[0]));
+  if (!served.length) served = can.filter(x => us(x) >= 100 && x.mi <= 170).slice(0, 1);
+  const main = can.find(x => us(x) >= 100 || size(x) >= 30), small = can.find(x => size(x) >= 3) || can[0] || near[0];
+  const picks = [];
+  // a small airport close by is worth it only when the bigger one is a long way off
+  if (!main || main.mi - small.mi > 45) picks.push(small);
+  // so is a bigger one without US flights, against one that has them
+  if (main && (us(main) || !served.length || served[0].mi - main.mi > 45)) picks.push(main);
+  // a much bigger airport not far off has far more ways in
+  const huge = main && !us(main) && !served.length && can.find(x => x.mi <= main.mi + 60 && size(x) >= 3 * size(main));
+  if (huge) picks.push(huge);
+  for (const x of served) if (!picks.includes(x) && picks.length < (us(main) ? 2 : 3)) picks.push(x);
+  return picks.sort((x, y) => x.mi - y.mi);
+}
+// In the US: when the nearest airport is tiny and no big one is near, the nearest with a real schedule
+const departures = {};
+const busy = code => departures[code] ??= JSON.parse(readFileSync(new URL(`${code}.json`, flightsDir), 'utf8')).d.length;
+function airportsUS(near) {
+  const usNear = near.filter(x => usAirports.has(x.a[0])), picks = usNear.slice(0, 1);
+  const big = usNear.find(x => BIG.has(x.a[0]) && x.mi <= 170) || (picks[0] && busy(picks[0].a[0]) < 20 && usNear.find(x => x.mi <= 90 && busy(x.a[0]) >= 40));
+  if (big && big !== picks[0]) picks.push(big);
+  return picks;
+}
+const US_REGIONS = new Set(['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'District of Columbia', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois',
+  'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire',
+  'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas',
+  'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming', 'USA', 'United States', 'Puerto Rico']);
 const airportsOut = {};
 const unplaced = [];
 const out = [];
 for (const e of events) {
   const row = { k: e.key, t: e.label, id: e.id, n: e.name, s: e.start, e: e.end, tv: e.timeValid, m: e.major };
+  // ESPN files the Brisbane tournament under New Zealand
+  if (e.place?.city === 'Brisbane') e.place.region = 'Australia';
   if (e.place) {
     Object.assign(row, { city: e.place.city, region: e.place.region, v: e.place.venue });
     const loc = await locate(e.place);
     if (loc) {
       const near = ap.list.filter(a => Math.abs(a[4] - loc.lat) < 4 && Math.abs(a[5] - loc.lon) < 6)
         .map(a => ({ a, mi: miles(loc.lat, loc.lon, a[4], a[5]) })).sort((x, y) => x.mi - y.mi);
-      const picks = near.slice(0, 1);
-      const big = near.find(x => BIG.has(x.a[0]) && x.mi <= 170);
-      if (big && big !== picks[0]) picks.push(big);
+      const inUS = US_REGIONS.has(e.place.region), picks = inUS ? airportsUS(near) : airportsAbroad(near);
       for (const { a } of picks) airportsOut[a[0]] = [a[1], a[4], a[5], ap.zones[a[6]]];
       Object.assign(row, { lat: loc.lat, lon: loc.lon, tz: loc.tz, ap: picks.map(p => [p.a[0], Math.round(p.mi)]) });
     } else unplaced.push(`${e.label}: ${e.name} (${e.place.city}, ${e.place.region} not found)`);
@@ -303,6 +360,6 @@ for (const e of events) {
   out.push(row);
 }
 out.sort((a, b) => a.s.localeCompare(b.s));
-writeFileSync(outPath, JSON.stringify({ updated: new Date().toISOString(), airports: airportsOut, events: out }));
+writeFileSync(outPath, JSON.stringify({ updated: new Date().toISOString(), geo: GEO, airports: airportsOut, events: out }));
 console.log(`Wrote ${out.length} events; ${unplaced.length} without a location`);
 if (unplaced.length) console.log('Not placed:\n  ' + unplaced.join('\n  '));

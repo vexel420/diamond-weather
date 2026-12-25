@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=36';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=37';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=36';
+} from './core.js?v=37';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -296,6 +296,12 @@ function mainArrival(g) {
   if (!g.arrivals?.length) return null;
   return (g.trip && g.arrivals.find(x => x.a === g.trip.airport)) || g.arrivals[0];
 }
+const viaText = w => w.via.length ? `Via ${w.via.join(' and ')}` : 'Nonstop';
+// lengths abroad are estimates: to the nearest quarter hour
+const hoursText = m => { const q = Math.round(m / 15) * 15; return `${Math.floor(q / 60)}h${q % 60 ? ` ${q % 60}m` : ''}`; };
+// "Leave Thu, home Sun"
+const shortDay = d => niceDate(d, { weekday: 'short' });
+const tripDays = (g, t) => `Leave ${shortDay(t.outDay)}${t.homeDay ? `, home ${shortDay(t.homeDay)}` : ''}`;
 const airlineText = () => prefs.airlines.length ? prefs.airlines.map(a => AIRLINE_NAME[a] || a).join(', ') : 'any airline';
 const monthName = m => m ? new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
 function tripFact(g) {
@@ -311,11 +317,10 @@ function tripFact(g) {
   const n = k => `${k} flight${k === 1 ? '' : 's'}`;
   let sub;
   if (t.kind === 'local') sub = 'No flight needed';
-  else if (t.kind === 'nodata') sub = 'Schedules cover US domestic flights only';
+  else if (t.kind === 'nodata') sub = `To ${t.airport} on ${airlineText()}`;
   else if (t.kind === 'routes') {
-    const direct = t.out.filter(r => !r.via), name = a => AIRLINE_NAME[a] || a;
-    sub = direct.length ? `Nonstop on ${[...new Set(direct.flatMap(r => r.air))].map(name).join(', ')}`
-      : t.out.length ? `Via ${t.out[0].via} on ${t.out[0].air.map(name).join(' or ')}` : 'Routes home only';
+    const w = t.out[0], airs = [...new Set(w.main.map(r => AIRLINE_NAME[r.air[0]] || r.air[0]))];
+    sub = `${viaText(w)} on ${airs.slice(0, 2).join(' or ')}, about ${hoursText(w.mins)}`;
   }
   else if (t.kind === 'none') sub = `Nothing on ${airlineText()} in the schedule`;
   else if (t.kind === 'red') sub = `${n(t.out.length + t.more)} there in time, overnight home`;
@@ -326,7 +331,7 @@ function tripFact(g) {
   if (t.from && t.from !== prefs.home && t.kind !== 'nodata') sub = t.kind === 'local' ? `Near ${t.from}, no flight needed` : `From ${t.from}: ${sub}`;
   if (g.tbd && t.kind !== 'local') sub = 'Start time not confirmed';
   if (t.live) sub += ' (checked live)';
-  return `<div class="fact"><div class="k"><span class="dot g${tone}"></span> ${TRIP_LABEL[t.kind]}</div><div class="s">${esc(sub)}</div></div>`;
+  return `<div class="fact"><div class="k"><span class="dot g${tone}"></span> ${t.kind === 'routes' ? tripDays(g, t) : TRIP_LABEL[t.kind]}</div><div class="s">${esc(sub)}</div></div>`;
 }
 function priceFact(g) {
   if (g.price != null) return `<div class="price"><div class="amt"><small>from</small>$${g.price}</div><div class="s">Details ${chev}</div></div>`;
@@ -440,8 +445,8 @@ function planHTML(g) {
   if (t?.kind === 'local') li.push(`<li class="yes"><span>${esc(t.airport)} is in your home area. No flight needed.</span></li>`);
   const head = `<ul>${li.join('')}</ul>`;
   if (!t || t.kind === 'local') return `<div class="plan">${head}</div>`;
-  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">No route to ${esc(t.airport)} on ${esc(airlineText())} in the schedules.</p>${liveHTML(g, t)}</div>`;
-  if (t.kind === 'routes') return `<div class="plan">${head}${routesPlan(g, t)}${liveHTML(g, t)}<p class="src">Routes flown in ${monthName(t.month)}; no times in these records</p></div>`;
+  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">No route to ${esc(t.airport)} on ${esc(airlineText())} in the schedules.</p>${prefs.airlines.length && !prefs.airlines.includes('ABROAD') && t.airport && !scheduleMonth(t.airport) ? `<button class="btn ghost" data-do="abroad" type="button">Include airlines abroad</button>` : ''}${liveHTML(g, t)}</div>`;
+  if (t.kind === 'routes') return `<div class="plan">${head}${routesPlan(g, t)}${liveHTML(g, t)}<p class="src">Flights in ${MONTHS[+t.outDay.slice(5, 7) - 1]}, from the year to ${monthName(t.month)} · flight lengths approximate · no departure times</p></div>`;
   const tz = c => AIRPORTS[c]?.[3];
   const name = a => AIRLINE_NAME[a] || a;
   const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${pad(m % 60)}m`; };
@@ -504,30 +509,27 @@ function stormHTML(t) {
   });
   return `<div class="storms"><ul>${rows.join('')}</ul><p class="hint">Go a flight earlier, or route around it.</p></div>`;
 }
-// Trips abroad: the routes there and back, with how often each one flies
+// Trips abroad: each way there and back, with who flies each leg, how often and how full
 function routesPlan(g, t) {
-  const H = t.from || prefs.home;
-  const name = a => AIRLINE_NAME[a] || a;
-  // who sells the flights, and which airlines fly them for those that sell them
-  const who = r => {
-    const groups = new Map();
-    for (const l of r.legs) {
-      const k = l.sold.filter(a => r.air.includes(a)).map(name).join(' or ');
-      if (!groups.has(k)) groups.set(k, new Set());
-      groups.get(k).add(OPERATOR_NAME[l.op] || AIRLINE_NAME[l.op] || l.op);
+  const H = t.from || prefs.home, homeTz = AIRPORTS[H]?.[3] || airportZone(H);
+  const often = d => d >= 0.95 ? `${Math.round(d)} a day` : `${Math.max(1, Math.round(d * 7))} a week`;
+  const legHTML = rows => {
+    // regional partners flying for the same airline add up
+    const by = new Map();
+    for (const r of rows) {
+      const k = r.air.map(a => AIRLINE_NAME[a] || a).join(' or '), x = by.get(k);
+      if (!x) by.set(k, { ...r, k }); else { x.full = x.full && r.full ? Math.round((x.full * x.daily + r.full * r.daily) / (x.daily + r.daily)) : x.full || r.full; x.daily += r.daily; }
     }
-    return [...groups].map(([k, ops]) => ops.size === 1 && ops.has(k) ? k : `${k} (flown by ${[...ops].join(' and ')})`).join(', ');
+    return [...by.values()].map((r, i) => `<span class="leg"><span class="pr">${i ? '' : `${r.from}–${r.to}`}</span><b>${esc(r.k)}</b>${r.daily ? `<span>${often(r.daily)}</span>` : ''}${r.seasonal ? '<span>Seasonal</span>' : ''}${r.full ? `<span class="fu${r.full >= 90 ? ' hi' : r.full < 75 ? ' lo' : ''}">${r.full}% full</span>` : ''}${r.since ? `<span>New since ${MONTHS[+r.since.slice(5) - 1]}</span>` : ''}</span>`).join('');
   };
-  const often = n => `${n} flight${n === 1 ? '' : 's'} in ${monthName(t.month).split(' ')[0]}${n >= 45 ? `, about ${Math.round(n / 30)} a day` : n >= 8 ? `, about ${Math.round(n / 30 * 7)} a week` : ''}`;
-  const item = (r, home) => {
-    const l = r.legs[0];
-    const where = r.via ? `Via ${r.via}` : 'Nonstop';
-    const extra = r.via ? `. ${r.daily ? `About ${r.daily} a day` : 'Some flights'} ${home ? `from ${r.via} to ${H}` : `from ${H} to ${r.via}`} on ${r.air.map(name).join(' or ')}` : '';
-    return `<li><span class="when">${where}<span>${esc(often(r.n))}</span></span><span class="fl">${esc(`${l.o} to ${l.d} on ${who(r)}${extra}`)}</span></li>`;
-  };
-  const list = (rs, home) => rs.length ? `<ul class="itins">${rs.map(r => item(r, home)).join('')}</ul>` : '';
-  return `<h5>There</h5>${t.out.length ? `<p class="hint">Routes from ${H} to ${esc(t.airport)} on ${esc(airlineText())}. Plan to land by ${clock(mainArrival(g).by, AIRPORTS[t.airport][3])}${t.airport !== mainArrival(g).a ? ` at ${mainArrival(g).a}` : ''}.</p>${list(t.out)}` : `<p class="hint">No route there on ${esc(airlineText())}.</p>`}
-    <h5>Home</h5>${t.back.length ? list(t.back, true) : `<p class="hint">No route home on ${esc(airlineText())}.</p>`}`;
+  const item = (w, home) => `<li><span class="when">${viaText(w)}<span>about ${hoursText(w.mins)}</span>${home ? '' : `<span class="leave">Leave ${H} by ${niceDate(dateInZone(w.leave, homeTz), { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock(w.leave, homeTz)}</span>`}</span><span class="fl">${w.legs.map(legHTML).join('')}</span></li>`;
+  const SHOW = 3, all = showAllFlights.has(g.id);
+  const list = (ws, home) => `<ul class="itins">${(all ? ws : ws.slice(0, SHOW)).map(w => item(w, home)).join('')}</ul>`;
+  const day = d => niceDate(d, { weekday: 'long', month: 'short', day: 'numeric' });
+  const hidden = all ? 0 : Math.max(0, t.out.length - SHOW) + Math.max(0, t.back.length - SHOW);
+  return `<h5>There${H !== prefs.home ? ` from ${esc(H)}` : ''} · ${day(t.outDay)}</h5>${list(t.out)}
+    <h5>Home${H !== prefs.home ? ` to ${esc(H)}` : ''} · ${day(t.backDay)}${t.homeDay && t.homeDay !== t.backDay ? `<span>Lands ${shortDay(t.homeDay)}</span>` : ''}</h5>${t.back.length ? list(t.back, true) : `<p class="hint">No route home on ${esc(airlineText())}.</p>`}
+    ${hidden ? `<button class="btn ghost more-fl" data-do="all-flights" type="button">Show ${hidden} more</button>` : ''}`;
 }
 // The live-check button, for anyone who has added their own AeroDataBox key
 const liveState = new Map();   // game id: 'busy' with progress, or an error
@@ -686,7 +688,10 @@ function downloadIcs(g) {
     add(`${g.id}-${label === "Fly there" ? "out" : "back"}`, it.dep, it.arr, `${label}: ${f.from} to ${l.to}, ${it.legs.map(x => `${name(x.air)} ${x.num}`).join(' + ')}`, `${f.from} airport`,
       `${it.legs.map(x => `${name(x.air)} ${x.num} ${x.from} to ${x.to}`).join('; ')}.${others.length ? ` Other options: ${others.join(', ')}.` : ''} From the airlines' schedules; check your non-rev listing.`);
   };
-  if (t && t.out) { fly(t.out, 'Fly there'); fly(t.back, 'Fly home'); }
+  // trips abroad have no flight times, only the latest moment to leave
+  if (t?.kind === 'routes') add(`${g.id}-out`, t.leave, t.leave + 1800000, `Latest time to leave ${t.from} for ${title}`, `${t.from} airport`,
+    `${viaText(t.out[0])} to ${t.airport}, about ${hoursText(t.out[0].mins)}. Worked out from flight lengths, not a timetable: check the flight times.`);
+  else if (t && t.out) { fly(t.out, 'Fly there'); fly(t.back, 'Fly home'); }
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Diamond Weather//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
@@ -1092,6 +1097,7 @@ function render() {
     <p>Best overall ranks games by weather, the airport-to-venue ride${prefs.home ? ' and how easy the flight is' : ''}. Weather looks at the hours you would be in your seat: a feels-like temperature between ${deg(65)} and ${deg(82)}, the highest rain chance, wind and storms. The temperature filters use either the actual or the feels-like temperature at the start, as you choose. Indoor and roofed venues are mostly shielded from it.</p>
     <p>Transit times are estimates without checked bags, written by hand; service thins out late, so check the last train before a night game. All times are local to the venue.</p>
     ${prefs.tab === 'events' || games.some(g => g.launch || g.sky || g.show) ? `<p>Rocket launches from The Space Devs' Launch Library 2${launchUpdated() ? ` (updated ${new Date(launchUpdated()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, listing launches from sites the public can visit once the date is set. Broadway, theater, comedy and concert listings and prices come from SeatGeek; concerts at amphitheaters, stadiums and parks get the weather. Airshows, festivals and park events are a hand-made list from each team's, festival's and park's announced dates; fall color uses each region's usual peak window. Sky events are computed with Astronomy Engine; northern lights from NOAA's Kp forecast; Space Station passes from CelesTrak.</p>` : ''}
+    ${games.some(g => g.trip?.kind === 'routes') ? `<p>Flights between the US and abroad come from the Department of Transportation's monthly records, and connections beyond from Wikipedia's airport pages (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>).</p>` : ''}
     <p>Schedules from MLB, the NHL and ESPN${upd ? ` (NHL refreshed ${new Date(upd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : ''}, weather from Open-Meteo${hasPrices() ? `, prices from ${[...new Set(games.filter(g => g.price != null).map(g => g.priceSrc || 'SeatGeek'))].join(' and ')}` : ''}. College basketball covers Division I. ESPN lists only some college baseball games.</p>`;
 }
 
@@ -1249,6 +1255,7 @@ function act(el) {
     case 'toggle': if (g) { open.has(g.id) ? open.delete(g.id) : open.add(g.id); render(); } break;
     case 'save': if (g) { saved.has(g.venueKey) ? saved.delete(g.venueKey) : saved.add(g.venueKey); refilter(); } break;
     case 'stops': prefs.stops = true; replan(); break;
+    case 'abroad': prefs.airlines.push('ABROAD'); replan(); break;
     case 'settings': openSettings(); break;
     case 'fav-leagues': openFavs(); break;
     case 'span7': prefs.span = 7; store(); setAnchor(anchor); break;
@@ -1295,7 +1302,7 @@ document.querySelector('.results').addEventListener('keydown', e => {
 
 // ───────── Trip settings ─────────
 const dlg = $('tripDlg');
-$('airlineOpts').innerHTML = ['AA', 'DL', 'UA', 'WN', 'AS', 'B6', 'F9', 'G4'].map(c => `<label class="check"><input type="checkbox" value="${c}"><span>${AIRLINE_NAME[c]}</span></label>`).join('');
+$('airlineOpts').innerHTML = ['AA', 'DL', 'UA', 'WN', 'AS', 'B6', 'F9', 'G4', 'ABROAD'].map(c => `<label class="check"><input type="checkbox" value="${c}"><span>${c === 'ABROAD' ? 'Airlines abroad' : AIRLINE_NAME[c]}</span></label>`).join('');
 const timeOpts = (from, to) => { let s = ''; for (let m = from; m <= to; m += 30) s += `<option value="${m}">${fmtMin(m)}</option>`; return s; };
 $('earliestIn').innerHTML = timeOpts(300, 600);
 $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">${spare(m)}</option>`).join('');
@@ -1303,7 +1310,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=36')
+  airportLoad ||= fetch('data/airports.json?v=37')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

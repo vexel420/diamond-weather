@@ -24,6 +24,9 @@ jobs:
       - run: node scripts/build-venues.mjs
       - run: node scripts/build-logos.mjs
       - run: node scripts/build-events.mjs
+      # connections abroad for those events (after events); a busy Wikipedia keeps last week's
+      - run: python3 scripts/build-onward.py
+        continue-on-error: true
       # each team's home venue, for the venue checklist (after venues, whose ids it reuses)
       - run: node scripts/build-checklists.mjs
       - name: Commit if anything changed

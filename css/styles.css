@@ -436,7 +436,7 @@ dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
 .itins .fl { display: grid; gap: 4px; }
 .itins .leg { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12.5px; color: var(--sub); }
 .itins .leg b { color: var(--ink); font-weight: 600; font-size: 13px; }
-.itins .leg .pr { font-variant-numeric: tabular-nums; min-width: 58px; white-space: nowrap; }
+.itins .leg .pr { font-variant-numeric: tabular-nums; min-width: 66px; white-space: nowrap; }
 .itins .leg > span:not(.pr) { white-space: nowrap; padding: 1px 5px; border-radius: 6px; background: var(--wash, #f2f3f5); }
 .itins .leg .fu.hi { background: var(--bad-wash); color: var(--bad); font-weight: 600; }
 .itins .leg .fu.lo { background: var(--good-wash); color: var(--good); font-weight: 600; }

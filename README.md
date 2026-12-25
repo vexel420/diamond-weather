@@ -49,7 +49,8 @@ A static site: no build step and no server. Open `index.html` through any web se
 | Storms at airports | Open-Meteo | Hourly weather codes, snowfall and wind gusts at the airports each trip passes through, up to 16 days out. |
 | Transit notes | `js/data.js` | Written by hand for MLB, Triple-A, NHL, NBA and NFL venues, and for about 90 college venues with real transit (`VENUE_NOTES`, by ESPN venue id). Every other venue gets its nearest airports and a drive estimate. Edit this file to correct a route. |
 | Flight schedules | US Department of Transportation (BTS on-time records) | `scripts/build-flights.py` reads the newest monthly file of every domestic flight the large US airlines flew and saves each airport's departures and arrivals to `data/flights/`. Refreshed weekly; the month is shown on the site. When the DOT's site is down, the refresh keeps the previous schedules and still updates everything else. |
-| International routes | US Department of Transportation (T-100 international segments) | `scripts/build-flights.py` also saves every route between the US and another country that the supported airlines (and their regional partners) flew in the newest month, with how many flights, to `data/flights/intl.json`. |
+| International routes | US Department of Transportation (T-100 international segments) | `scripts/build-flights.py` also saves every scheduled route between the US and another country, on US and foreign airlines, to `data/flights/intl.json`: flights and percent of seats filled in each month of the last year, seats per flight and flight length. `python3 scripts/build-flights.py --intl` refreshes only this file. |
+| Connections abroad | English Wikipedia's airport pages (CC BY-SA 4.0) | `scripts/build-onward.py` reads the "Airlines and destinations" table of each airport near an upcoming event abroad that has few flights from the US, and saves which airlines fly there from airports that do have them to `data/flights/onward.json`. A page that can't be read keeps last week's connections. |
 | Home airport list | `data/airports.json` | About 3,280 airports with airline service worldwide, from OurAirports (public domain). `scripts/fill-airports.py` then adds any airport in the schedules or international routes that is missing, from the airportsdata package (MIT), and applies airport code changes (Palm Beach is now DJT). It runs weekly after the flight schedules. Rebuild from scratch with `scripts/build-airports.py`, then run `fill-airports.py`. |
 
 ## Flights
@@ -98,10 +99,18 @@ by the airline flying it), from the DOT's T-100 Domestic Segment records, using 
 published. Routes that usually run 90% full or more are marked "tight for standby"; under 75%, "usually has empty
 seats". It's an average for the route and month, not a seat count for one flight.
 
-Outside the US, the Department of Transportation publishes routes and monthly flight counts but no times. For a game
-or launch abroad the site lists the real routes on your airlines: nonstops, and one-stop routes through a US gateway
-where the same airline flies both legs, with how often each one runs. Check the times with the live check or your
-airline's app. An airport with no route on your airlines shows "No schedule data".
+**Trips abroad:** outside the US, the Department of Transportation publishes routes and monthly totals but no times. For
+an event abroad the site lists the ways there and back in the event's month, best first: nonstops, one stop at a US
+gateway, or a further connection abroad ("Via ATL and AMS"). Each leg shows who flies it, how often and how full it
+usually runs; connections abroad show only the airlines. "Leave by" works back from the start: the ride to the venue,
+your spare time, an hour for passport control, the flight lengths and two hours for each change, with flights to
+Europe, Africa and the Middle East leaving in the evening. Flight lengths that only foreign airlines could report are
+estimated from distance and direction. Ticking airlines in Trip settings limits trips to them; "Airlines abroad" adds
+every airline based outside the US. Check the times with the live check or your airline's app.
+
+`scripts/build-events.mjs` picks the airports for each event abroad: those with the most flights from the US within
+reach first, then ones big enough to connect to (`scripts/airport-sizes.json`, counted from the CC0 Virtual Radar Server
+data).
 
 ### Live check (optional, personal use)
 
