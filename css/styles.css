@@ -361,7 +361,8 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   .sports button, .confs button, .confs .lbl { flex: none; white-space: nowrap; }
   .sports button { height: 36px; padding: 0 14px; }
   .narrow { display: inline; }
-  .when .seg { order: 5; flex: 1 1 100%; }
+  .when .seg { order: 5; flex: 1 1 200px; }
+  .when #weekendBtn { order: 6; }
   .sort { font-size: 0; gap: 0; }
   .sort select { font-size: 14px; }
   .game-main { padding: 16px 14px; gap: 6px 12px; grid-template-columns: minmax(0, 1fr) auto; }

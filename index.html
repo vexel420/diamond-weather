@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=34">
-<link rel="modulepreload" href="js/app.js?v=34">
-<link rel="modulepreload" href="js/core.js?v=34">
-<link rel="modulepreload" href="js/data.js?v=34">
+<link rel="stylesheet" href="css/styles.css?v=35">
+<link rel="modulepreload" href="js/app.js?v=35">
+<link rel="modulepreload" href="js/core.js?v=35">
+<link rel="modulepreload" href="js/data.js?v=35">
 </head>
 <body>
 <header class="top">
@@ -99,7 +99,6 @@
           <div class="seg full" id="basisSeg" role="group" aria-label="Filter temperature by">
             <button type="button" data-b="actual">Actual</button><button type="button" data-b="feels">Feels like</button>
           </div>
-          <p class="hint" id="basisHint"></p>
         </div>
         <label class="range"><span>Coldest</span><output id="minTempOut"></output><input type="range" id="minTemp" min="-10" max="90"></label>
         <label class="range"><span>Hottest</span><output id="maxTempOut"></output><input type="range" id="maxTemp" min="50" max="115"></label>
@@ -109,7 +108,6 @@
 
       <fieldset>
         <legend>Getting from the airport</legend>
-        <p class="hint">Show games where the ride from the airport is:</p>
         <div class="opts" id="transitOpts">
           <label class="check"><input type="checkbox" data-level="4"><span><span class="dot g4"></span>Train or light rail to the door</span></label>
           <label class="check"><input type="checkbox" data-level="3"><span><span class="dot g3"></span>Easy transit, one change</span></label>
@@ -194,7 +192,6 @@
         <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
     </div>
-    <p class="hint">Sets the land-by time for each game and estimates whether it works as a same-day trip. Saved only in this browser.</p>
     <label class="row"><span>Time to spare before the game starts</span><select class="field" id="cushionIn"></select></label>
     <div class="row">
       <label for="homeIn">Home airport</label>
@@ -245,6 +242,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=34"></script>
+<script type="module" src="js/app.js?v=35"></script>
 </body>
 </html>

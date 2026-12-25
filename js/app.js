@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=34';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=35';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=34';
+} from './core.js?v=35';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1044,13 +1044,15 @@ function render() {
   const what = !events ? (shown.length === 1 ? 'game' : 'games') : events === shown.length ? (shown.length === 1 ? 'event' : 'events') : 'games and events';
   count.innerHTML = `<strong>${shown.length} ${what}</strong>, ${esc(range)}${bySport && activeSports().length > 1 ? ` <span class="muted">(${bySport})</span>` : ''}`;
 
-  const notes = keyNote ? [keyNote] : [];
+  const notes = [];
   if (errors.includes('weather')) notes.push(`<div class="note warn"><p>Some forecasts didn't load. The weather service may be busy.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
-  for (const src of SOURCES) if (errors.includes(src.label) && !SHOWS.includes(src.sports[0])) notes.push(`<div class="note warn"><p>${src.label === 'Baseball' ? 'Baseball schedules' : `The ${src.label} schedule`} didn't load. Showing what did.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
+  // one note for every schedule that failed
+  const failed = SOURCES.filter(src => errors.includes(src.label) && !SHOWS.includes(src.sports[0])).map(src => src.label);
+  if (failed.length) notes.push(`<div class="note warn"><p>${esc(failed.join(', ').replace(/, ([^,]*)$/, ' and $1'))} didn't load.</p><button class="link" data-do="reload" type="button">Try again</button></div>`);
   // one note for every SeatGeek listing that failed: they fail for the same reason
   const sgFailed = SOURCES.filter(src => SHOWS.includes(src.sports[0]) && errors.includes(src.label)).map(src => src.label);
   if (sgFailed.length) notes.push(`<div class="note warn"><p>${esc(sgFailed.join(', ').replace(/, ([^,]*)$/, ' and $1'))} listings from SeatGeek didn't load. ${esc(sgSaid || 'Check your SeatGeek client ID in settings.')}</p><button class="link" data-do="settings" type="button">Open settings</button></div>`);
-  if (!prefs.home) notes.push(`<div class="note"><p>Add your home airport and airline to see which ${noun()} you can fly to and from in a day.</p><button class="link" data-do="settings" type="button">Set home airport</button></div>`);
+  if (!prefs.home) notes.push(`<div class="note"><p>Set your home airport to see flights.</p><button class="link" data-do="settings" type="button">Set home airport</button></div>`);
   if (prefs.sgKey && priceInfo && !priceInfo.ok) notes.push(`<div class="note warn"><p>Ticket prices didn't load. Check that your SeatGeek client ID is right.</p><button class="link" data-do="settings" type="button">Open settings</button></div>`);
   notice.innerHTML = notes.join('');
 
@@ -1103,7 +1105,7 @@ function syncControls() {
   confRow();
   press('spanSeg', 'span', prefs.span); press('viewSeg', 'view', prefs.view); press('basisSeg', 'b', prefs.tempBasis);
   document.querySelectorAll('#transitOpts input').forEach(i => { i.checked = prefs.transitOk.includes(+i.dataset.level); });
-  $('basisHint').textContent = { actual: 'Uses the actual temperature at the start.', feels: 'Uses what it feels like at the start, with wind and humidity.' }[prefs.tempBasis]; press('tripSeg', 'trip', prefs.home ? prefs.trip : 'any');
+ press('tripSeg', 'trip', prefs.home ? prefs.trip : 'any');
   document.querySelectorAll('#tripSeg button').forEach(b => { b.disabled = !prefs.home && b.dataset.trip !== 'any'; });
   const set = (id, v) => { const el = $(id); if (el.value !== String(v)) el.value = v; };
   set('minTemp', prefs.minTemp); set('maxTemp', prefs.maxTemp); set('maxRain', prefs.maxRain); set('maxPrice', prefs.maxPrice); set('sortSel', prefs.sort);
@@ -1117,8 +1119,8 @@ function syncControls() {
   $('savedCount').textContent = saved.size ? `(${saved.size})` : '';
   $('tripBtnText').innerHTML = prefs.home ? `From ${prefs.home}${prefs.also.length ? ` +${prefs.also.length}` : ''}` : 'Home airport';
   $('tripHint').innerHTML = prefs.home
-    ? `Real flights from ${homesOf(prefs).join(', ')} on ${esc(airlineText())}${scheduleMonth(prefs.home) ? `, from the airlines' ${monthName(scheduleMonth(prefs.home))} schedules` : ''}.`
-    : 'Set your home airport to see real flights and filter by trip length.';
+    ? `From ${homesOf(prefs).join(', ')} on ${esc(airlineText())}`
+    : 'Set your home airport first';
   $('sortSel').querySelector('[value=trip]').disabled = !prefs.home;
   $('sortSel').querySelector('[value=price]').disabled = !hasPrices();
   const n = filterCount(); $('filterBadge').hidden = !n; $('filterBadge').textContent = n;
@@ -1290,7 +1292,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=34')
+  airportLoad ||= fetch('data/airports.json?v=35')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
