@@ -241,8 +241,8 @@ export const STADIUMS = {
   r308475: AU('Brisbane', 'Townsville', -19.2661, 146.8167, 2, [r('TSV', 20, 'A rideshare takes about 15 minutes.')], 'North Queensland Stadium'),
 
   // ── Six Nations ──
-  r16102: at('Europe/Dublin', 'Ireland')('Dublin', 53.3353, -6.2283, 4, [r('DUB', 60, 'Express bus to the city center, about 30 minutes, then the DART from Tara Street to Lansdowne Road, beside the stadium.')]),
-  r16145: EN('London', 51.4558, -0.3414, 3, [r('LHR', 45, 'Piccadilly line to Hounslow East, then bus 281 to the stadium.'),
+  r16102: at('Europe/Dublin', 'Ireland')('Dublin', 53.3353, -6.2283, 4, [r('DUB', 45, 'Aircoach 702 bus to Ballsbridge, about 30 minutes, then a 10 minute walk.')]),
+  r16145: EN('London', 51.4558, -0.3414, 3, [r('LHR', 60, 'Piccadilly line to Hounslow East, then bus 281 to the stadium.'),
     r('LGW', 85, 'Train to Clapham Junction, another to Twickenham, then a 15 minute walk.')], 'Twickenham'),
   r16162: at('Europe/London', 'Scotland')('Edinburgh', 55.9422, -3.2409, 4, [r('EDI', 30, 'Tram straight to Murrayfield Stadium, about 22 minutes.'),
     r('GLA', 115, 'Airport bus to Glasgow Queen Street, a train to Haymarket, about 45 minutes, then a 15 minute walk.')], 'Murrayfield'),
