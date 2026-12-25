@@ -9,6 +9,9 @@ const SLOW = 6000;         // ms to wait on the network before using a saved cop
 const NETWORK_FIRST = /^https:\/\/(statsapi\.mlb\.com|site\.api\.espn\.com|api\.open-meteo\.com)\//;
 const CACHE_FIRST = /^https:\/\/(a\.espncdn\.com|www\.mlbstatic\.com|assets\.nhle\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)\//;
 
+const WEATHER = /^https:\/\/(api|archive-api)\.open-meteo\.com\//;
+const WEATHER_FRESH = 60 * 60 * 1000;   // the service limits requests, so a forecast is reused for an hour
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
@@ -35,6 +38,7 @@ self.addEventListener('fetch', e => {
   const req = e.request, u = req.url;
   if (req.method !== 'GET' || !keepable(u)) return;
   if (CACHE_FIRST.test(u)) e.respondWith(cacheFirst(req));
+  else if (WEATHER.test(u)) e.respondWith(weather(req));
   else e.respondWith(networkFirst(req, req.mode === 'navigate'));
 });
 
@@ -45,6 +49,21 @@ async function cacheFirst(req) {
   const r = await fetch(req);
   if (r.ok || r.type === 'opaque') c.put(req, r.clone()).then(() => trim(c));
   return r;
+}
+
+// Forecasts: the saved copy for an hour, then the network, and the older copy if the service is busy
+async function weather(req) {
+  const c = await caches.open(CACHE);
+  const hit = await c.match(req);
+  if (hit && Date.now() - +(hit.headers.get('x-saved') || 0) < WEATHER_FRESH) return hit;
+  try {
+    const r = await fetch(req, { signal: AbortSignal.timeout(hit ? SLOW : 20000) });
+    if (!r.ok) return hit || r;
+    const body = await r.blob();
+    const keep = new Response(body, { headers: { 'content-type': 'application/json', 'x-saved': String(Date.now()) } });
+    c.put(req, keep.clone()).then(() => trim(c)).catch(() => {});
+    return keep;
+  } catch (e) { if (hit) return hit; throw e; }
 }
 
 async function networkFirst(req, page) {

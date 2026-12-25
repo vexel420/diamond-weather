@@ -350,8 +350,9 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   .intro { padding: 34px 0 20px; }
   .bar { padding-bottom: 16px; }
-  .when { width: 100%; }
-  .when input[type=date] { flex: 1; min-width: 7.6em; padding: 0 8px; }
+  /* two rows at every phone width: the date, then the range */
+  .when { width: 100%; display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px 76px; }
+  .when input[type=date] { width: 100%; padding: 0 8px; }
   .when .btn.quiet { padding: 0 8px; }
   .wide { display: none; }
   /* sport and conference buttons: one row each, swiped sideways */
@@ -361,7 +362,7 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   .sports button, .confs button, .confs .lbl { flex: none; white-space: nowrap; }
   .sports button { height: 36px; padding: 0 14px; }
   .narrow { display: inline; }
-  .when .seg { order: 5; flex: 1 1 200px; }
+  .when .seg { order: 5; grid-column: 1 / 4; }
   .when #weekendBtn { order: 6; }
   .sort { font-size: 0; gap: 0; }
   .sort select { font-size: 14px; }
@@ -433,15 +434,16 @@ dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
 .plan h5 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: 14px 0 4px; }
 .plan h5 span { font-size: 12.5px; font-weight: 500; color: var(--sub); }
 .itins .fl { display: grid; gap: 4px; }
-.itins .leg { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12.5px; color: var(--sub); }
+.itins .leg { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12.5px; color: var(--sub); }
 .itins .leg b { color: var(--ink); font-weight: 600; font-size: 13px; }
-.itins .leg .pr { font-variant-numeric: tabular-nums; min-width: 64px; }
-.itins .leg > span:not(.pr) { padding: 1px 7px; border-radius: 6px; background: var(--wash, #f2f3f5); }
+.itins .leg .pr { font-variant-numeric: tabular-nums; min-width: 58px; white-space: nowrap; }
+.itins .leg > span:not(.pr) { white-space: nowrap; padding: 1px 5px; border-radius: 6px; background: var(--wash, #f2f3f5); }
 .itins .leg .fu.hi { background: var(--bad-wash); color: var(--bad); font-weight: 600; }
 .itins .leg .fu.lo { background: var(--good-wash); color: var(--good); font-weight: 600; }
 .plan .more-fl { margin-top: 10px; }
-.plan .src { font-size: 12px; color: var(--faint); margin-top: 10px; }
+.src { font-size: 12px; color: var(--faint); margin-top: 10px; }
 .skyface { padding: 0 20px 6px; }
 .skyface .skymap { height: 220px; }
 .skyface .skykey { margin-bottom: 8px; }
 @media (max-width: 600px) { .skyface { padding: 0 14px 4px; } .skyface .skymap { height: 200px; } .intro h1 { font-size: 30px; } }
+.itins .leg > span.op { background: none; padding: 1px 2px; }
