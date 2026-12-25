@@ -428,3 +428,19 @@ dialog.dlg-wide { width: min(760px, calc(100vw - 24px)); }
 .skykey { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--sub); margin-bottom: 10px; }
 .skykey i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--faint); margin-right: -8px; }
 .skykey i.g4 { background: var(--good); } .skykey i.g2 { background: var(--warn); } .skykey i.g1 { background: var(--bad); }
+/* compact flight rows */
+.plan h5 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: 14px 0 4px; }
+.plan h5 span { font-size: 12.5px; font-weight: 500; color: var(--sub); }
+.itins .fl { display: grid; gap: 4px; }
+.itins .leg { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12.5px; color: var(--sub); }
+.itins .leg b { color: var(--ink); font-weight: 600; font-size: 13px; }
+.itins .leg .pr { font-variant-numeric: tabular-nums; min-width: 64px; }
+.itins .leg > span:not(.pr) { padding: 1px 7px; border-radius: 6px; background: var(--wash, #f2f3f5); }
+.itins .leg .fu.hi { background: var(--bad-wash); color: var(--bad); font-weight: 600; }
+.itins .leg .fu.lo { background: var(--good-wash); color: var(--good); font-weight: 600; }
+.plan .more-fl { margin-top: 10px; }
+.plan .src { font-size: 12px; color: var(--faint); margin-top: 10px; }
+.skyface { padding: 0 20px 6px; }
+.skyface .skymap { height: 220px; }
+.skyface .skykey { margin-bottom: 8px; }
+@media (max-width: 600px) { .skyface { padding: 0 14px 4px; } .skyface .skymap { height: 200px; } .intro h1 { font-size: 30px; } }

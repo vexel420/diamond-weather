@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=33';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=34';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=33';
+} from './core.js?v=34';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,7 +38,7 @@ const DEFAULTS = {
 let prefs = { ...DEFAULTS };
 let saved = new Set();
 let anchor = todayStr();
-let games = [], pairs = [], open = new Set();
+let games = [], pairs = [], open = new Set(), showAllFlights = new Set();
 let flightsDone = false;
 let query = '', loadSeq = 0, state = 'loading', nextDate = null, priceInfo = null, errors = [], weatherDone = false;
 
@@ -390,8 +390,8 @@ function hoursHTML(g) {
       <span class="p${h.pop >= 30 ? ' wet' : ''} ${precipKind(h)}">${h.pop}%</span><span class="w">${h.wind}<i> mph</i></span></div>`;
   }).join('');
   const cap = g.wxSrc === 'typical'
-    ? `Too far out for a forecast. This is what is typical for the week, averaged over the past three years. Grey numbers are what it feels like${prefs.units === 'both' ? ' in °F' : ''}.`
-    : `Shaded column is ${startWord(g)}. Grey numbers are what it feels like${prefs.units === 'both' ? ' in °F' : ''}. Bars show the chance of rain (blue) or snow (purple); wind is in mph.`;
+    ? 'Typical for the week · grey is feels-like'
+    : 'Grey is feels-like · bars are chance of rain or snow · wind mph';
   return `<div class="hours">${cells}</div><p class="cap">${cap}</p>`;
 }
 function mapsLink(g, r) {
@@ -422,61 +422,56 @@ function planHTML(g) {
   const tzOf = code => AIRPORTS[code][3];
   const place = PLACE_WORD[g.sport] || 'venue';
   const li = [];
-  if (g.allDay) li.push(`<li><span>${['golf', 'tennis', 'racing'].includes(g.sport) ? 'Play runs all day' : 'It runs all day'}. These times get you there for ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
+  if (g.allDay) li.push(`<li><span>Times aim for ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
   if (g.tbd) li.push(`<li class="no"><span>${g.timeLost ? `ESPN isn't giving the ${startWord(g)} time right now` : `The ${startWord(g)} time hasn't been announced`}, so these times assume ${clock(g.start, g.tz)}. Check the time before you book.</span></li>`);
-  li.push(`<li class="yes"><span><b>Land at ${esc(AIRPORTS[arr.a][0])} (${arr.a}) by ${clock(arr.by, tzOf(arr.a))}.</b> That allows ${DEPLANE} min to get off the plane, about ${arr.mins} min to the ${place}, and ${spare(prefs.cushion)} to spare before ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
   const others = g.arrivals.filter(x => x.a !== arr.a);
-  if (others.length) li.push(`<li><span>Or land at ${others.map(o => `${o.a} by ${clock(o.by, tzOf(o.a))}`).join(', or ')}.</span></li>`);
+  li.push(`<li class="yes"><span><b>Land by ${clock(arr.by, tzOf(arr.a))} at ${arr.a}</b>${others.map(o => ` · ${clock(o.by, tzOf(o.a))} at ${o.a}`).join('')}</span></li>`);
   let extra = '';
   const t = prefs.home ? g.trip : null;
   if (!prefs.home) {
     extra = `<div class="acts"><button class="btn ghost" data-do="settings" type="button">Set home airport</button></div>`;
-    li.push(`<li><span>Set your home airport and airlines to see the real flights there and back.</span></li>`);
     return `<div class="plan"><ul>${li.join('')}</ul>${extra}</div>`;
   }
   if (t?.kind === 'local') li.push(`<li class="yes"><span>${esc(t.airport)} is in your home area. No flight needed.</span></li>`);
   const head = `<ul>${li.join('')}</ul>`;
   if (!t || t.kind === 'local') return `<div class="plan">${head}</div>`;
-  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">No route to ${esc(t.airport)} on ${esc(airlineText())} in the schedules. They come from US Department of Transportation records: timed schedules for domestic flights, and the routes US airlines fly abroad.</p>${liveHTML(g, t)}</div>`;
-  if (t.kind === 'routes') return `<div class="plan">${head}${routesPlan(g, t)}${liveHTML(g, t)}<p class="cap">Routes your airlines flew in ${monthName(t.month)}, from US Department of Transportation records of flights to and from other countries. Those records have no times, so check the timetable ${prefs.adbKey ? 'with the live check or ' : ''}in your airline's app. This can't see seat loads, so check your airline's non-rev listing before you go.</p></div>`;
+  if (t.kind === 'nodata') return `<div class="plan">${head}<p class="hint">No route to ${esc(t.airport)} on ${esc(airlineText())} in the schedules.</p>${liveHTML(g, t)}</div>`;
+  if (t.kind === 'routes') return `<div class="plan">${head}${routesPlan(g, t)}${liveHTML(g, t)}<p class="src">Routes flown in ${monthName(t.month)}; no times in these records</p></div>`;
   const tz = c => AIRPORTS[c]?.[3];
   const name = a => AIRLINE_NAME[a] || a;
+  const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${pad(m % 60)}m`; };
   const itin = (it, back) => {
     const first = it.legs[0], last = it.legs[it.legs.length - 1];
     // home flights on the day: when to leave your seat, and where the event would be if that's before the end
     const at = back && t.backDay === g.date ? leaveBy(it.dep, t.mins) : null;
     const leave = at ? `<span class="leave">Leave by ${clock(at, g.tz)}${at < g.start + g.hours * 3600000 ? `, ${progressAt(g, at)}` : ''}</span>` : '';
-    const late = back && dateInZone(first.dep, tz(first.from)) !== t.backDay ? 'After midnight. ' : '';
-    const stop = late + (it.legs.length > 1
-      ? `1 stop in ${it.legs[0].to}, ${Math.round((it.legs[1].dep - it.legs[0].arr) / 60000)} min to connect`
-      : 'Nonstop');
+    const late = back && dateInZone(first.dep, tz(first.from)) !== t.backDay ? 'After midnight · ' : '';
+    const stop = late + (it.legs.length > 1 ? `1 stop, ${it.legs[0].to} (${Math.round((it.legs[1].dep - it.legs[0].arr) / 60000)} min)` : 'Nonstop');
     const full = it.legs.map(fullness);
-    const flights = it.legs.map((l, i) => `${name(l.air)} ${l.num} ${l.from} to ${l.to}${l.op && l.op !== l.air ? ` (operated by ${l.opName || OPERATOR_NAME[l.op] || l.op})` : ''}${l.ontime != null ? `, on time ${l.ontime}%` : ''}${full[i] ? `, usually ${full[i].pct}% full in ${full[i].month}` : ''}`).join('; ');
-    const top = Math.max(0, ...full.map(f => f?.pct || 0));
-    const odds = top >= 90 ? '<span class="odds hi">Usually full: tight for standby</span>' : top && top < 75 ? '<span class="odds lo">Usually has empty seats</span>' : '';
-    return `<li><span class="when">${clock(first.dep, tz(first.from))} to ${clock(last.arr, tz(last.to))}<span>${stop}</span>${leave}${odds}</span><span class="fl">${esc(flights)}</span></li>`;
+    const legs = it.legs.map((l, i) => `<span class="leg">${it.legs.length > 1 ? `<span class="pr">${l.from}–${l.to}</span>` : ''}<b>${esc(l.air)} ${l.num}</b>${l.op && l.op !== l.air ? `<span class="op">${esc(l.opName || OPERATOR_NAME[l.op] || l.op)}</span>` : ''}${l.ontime != null ? `<span>${l.ontime}% on time</span>` : ''}${full[i] ? `<span class="fu${full[i].pct >= 90 ? ' hi' : full[i].pct < 75 ? ' lo' : ''}">${full[i].pct}% full</span>` : ''}</span>`).join('');
+    return `<li><span class="when">${clock(first.dep, tz(first.from))} → ${clock(last.arr, tz(last.to))}<span>${hm(last.arr - first.dep)} · ${stop}</span>${leave}</span><span class="fl">${legs}</span></li>`;
   };
-  const list = (its, back) => its.length ? `<ul class="itins">${its.map(it => itin(it, back)).join('')}</ul>` : '';
+  const SHOW = 4, all = showAllFlights.has(g.id);
+  // the best few (fewest stops, shortest), shown in time order
+  const pick = its => all || its.length <= SHOW ? its : its.slice().sort(bestFirst).slice(0, SHOW).sort((x, y) => x.dep - y.dep);
+  const list = (its, back) => its.length ? `<ul class="itins">${pick(its).map(it => itin(it, back)).join('')}</ul>` : '';
+  const hidden = all ? 0 : Math.max(0, t.out.length - SHOW) + Math.max(0, t.back.length - SHOW);
   const dayName = d => niceDate(d, { weekday: 'long', month: 'short', day: 'numeric' });
   let body = '';
   if (t.kind === 'none') {
     body = `<p class="hint">No flights on ${esc(airlineText())} get from ${homesOf(prefs).join(' or ')} to ${t.airport} nonstop or with one stop on the same airline${prefs.stops ? '' : '. One-stop flights are turned off'}.</p>`
       + (prefs.stops ? '' : `<button class="link" data-do="stops" type="button">Include one-stop flights</button>`);
   } else {
-    const outNote = t.kind === 'before' ? `Nothing lands by ${clock(t.by, tz(t.airport))} on game day, so these leave the day before.` : `These land by ${clock(t.by, tz(t.airport))}, your land-by time.`;
-    body += `<h5>There${t.from !== prefs.home ? ` from ${esc(t.from)}` : ''}, ${dayName(t.outDay)}</h5><p class="hint">${outNote}${t.out.length > 1 ? ` If you don't get on the first, ${t.out.length - 1 + t.more} later ${t.out.length - 1 + t.more === 1 ? 'flight still makes' : 'flights still make'} it.` : ''}</p>${list(t.out)}`;
-    const homeNote = t.kind === 'early'
-      ? `Nothing leaves after the end, so these mean leaving early. Each shows when to leave your seat; the last one still gets you about ${Math.round(t.seen * 100)}% of the ${eventWord(g)}.`
-      : t.backDay === g.date ? `${t.kind === 'red' ? 'These fly overnight and land the next morning. ' : ''}Leaving after about ${clock(t.freeAt, tz(t.airport))}, once you're back through security.` : 'Nothing gets you home the same night, so these are the next day.';
+    const nOut = t.out.length + t.more;
+    body += `<h5>There${t.from !== prefs.home ? ` from ${esc(t.from)}` : ''} · ${dayName(t.outDay)}<span>${t.kind === 'before' ? 'Day before · ' : ''}${nOut} flight${nOut === 1 ? '' : 's'}</span></h5>${list(t.out)}`;
+    const homeTag = t.kind === 'early' ? 'Leaves before the end' : t.kind === 'red' ? 'Overnight' : t.backDay === g.date ? `From ${clock(t.freeAt, tz(t.airport))}` : 'Next day';
     body += t.back.length
-      ? `<h5>Home${t.from !== prefs.home ? ` to ${esc(t.from)}` : ''}, ${dayName(t.backDay)}</h5>${getHomeHTML(g, t)}<p class="hint">${homeNote}</p>${list(t.back, true)}`
+      ? `<h5>Home${t.from !== prefs.home ? ` to ${esc(t.from)}` : ''} · ${dayName(t.backDay)}<span>${homeTag}</span></h5>${getHomeHTML(g, t)}${list(t.back, true)}`
       : `<h5>Home</h5><p class="hint">No flights home on ${esc(airlineText())} the same night or the next day.</p>`;
+    if (hidden) body += `<button class="btn ghost more-fl" data-do="all-flights" type="button">${hidden} more flight${hidden === 1 ? '' : 's'}</button>`;
   }
-  const source = t.live
-    ? `Live airline timetables for these dates on ${esc(airlineText())}, checked ${new Date(t.live).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, from AeroDataBox. Times are local. This can't see seat loads, so check your airline's non-rev listing before you go.`
-    : `Real flights on ${esc(airlineText())} from the airlines' ${monthName(t.month)} schedules, from US Department of Transportation records. How full a flight runs is the share of seats filled on that route in the same month of the latest year published. Times are local. Airlines change schedules, and this can't see seat loads, so check your airline's non-rev listing before you go.`;
-  const odds = t.getHome ? ' Getting home counts the flights you could still make and, where the figures exist, how full each route usually runs: a rough guide, not seat loads.' : '';
-  return `<div class="plan">${head}${stormHTML(t)}${body}${t.live ? '' : liveHTML(g, t)}<p class="cap">${source}${odds}</p></div>`;
+  const source = t.live ? `Live timetables, checked ${new Date(t.live).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : `${monthName(t.month)} schedules · seat loads not shown`;
+  return `<div class="plan">${head}${stormHTML(t)}${body}${t.live ? '' : liveHTML(g, t)}<p class="src">${source}</p></div>`;
 }
 // How likely getting home is: the flights left, how full they usually run, and the next morning's first flight
 function getHomeHTML(g, t) {
@@ -486,9 +481,9 @@ function getHomeHTML(g, t) {
   const head = { good: 'Getting home looks good.', fair: 'Getting home: fair.', risky: 'Getting home is risky.' }[h.label];
   const when = t.kind === 'early' ? 'tonight' : t.backDay === g.date ? `after the ${eventWord(g)}` : niceDate(t.backDay, { weekday: 'long' });
   const flights = h.n === 1 ? `Only 1 flight home ${when}, at ${clock(h.last, tz)}.` : `${h.n} flights home ${when}, the last at ${clock(h.last, tz)}.`;
-  const room = h.known ? ` ${h.roomy} of ${h.known} usually ${h.roomy === 1 ? 'has' : 'have'} plenty of empty seats in ${MONTHS[+t.backDay.slice(5, 7) - 1]}.` : '';
+  const room = h.known ? ` ${h.roomy} of ${h.known} usually ${h.roomy === 1 ? 'has' : 'have'} room.` : '';
   const storm = h.storm ? ` Bad weather is forecast along ${h.storm === h.n ? (h.n === 1 ? 'that route' : 'all of them') : `${h.storm} of them`}, which makes standby harder.` : '';
-  const planB = h.planB ? ` If you don't get on any, the first flight the next morning leaves at ${clock(h.planB.dep, tz)}.` : '';
+  const planB = h.planB ? ` Backup: first flight next morning ${clock(h.planB.dep, tz)}.` : '';
   return `<p class="gethome ${h.label}"><b>${head}</b> ${esc(flights + room + storm + planB)}</p>`;
 }
 // Thunderstorms, ice, heavy snow or strong wind at an airport on the way
@@ -502,7 +497,7 @@ function stormHTML(t) {
     const role = x.role === 'connect' ? `when you connect there on the way ${x.way === 'out' ? 'there' : 'home'}` : x.way === 'out' ? (x.role === 'leave' ? 'when you leave' : 'when you land') : (x.role === 'leave' ? 'when you fly home' : 'when you land at home');
     return `<li>${what} forecast at ${esc(x.code)} around ${clock(x.at, tz)} ${day}, ${role}.</li>`;
   });
-  return `<div class="storms"><ul>${rows.join('')}</ul><p class="hint">Weather that cancels flights puts the rebooked passengers in the open seats first, so standby lists stall. Go a flight earlier, or route around that airport.</p></div>`;
+  return `<div class="storms"><ul>${rows.join('')}</ul><p class="hint">Go a flight earlier, or route around it.</p></div>`;
 }
 // Trips abroad: the routes there and back, with how often each one flies
 function routesPlan(g, t) {
@@ -540,7 +535,7 @@ function liveHTML(g, t) {
     : st?.why === 'limit' ? 'AeroDataBox says the limit is reached: too many checks this month, or too fast. Try again later.'
     : st?.why ? 'The live check didn\'t finish. AeroDataBox may be busy; try again.' : '';
   return `<div class="acts live"><button class="btn ghost" data-do="live" type="button">Check live flights for ${esc(niceDate(g.date, { month: 'short', day: 'numeric' }))}</button>
-    <span class="muted">Usually ${LIVE_UNITS * 4} units, more if game day doesn't work. ${used} of ${LIVE_FREE} free units used this month.</span></div>${err ? `<p class="hint warn">${err}</p>` : ''}`;
+    <span class="muted">${used} of ${LIVE_FREE} units used</span></div>${err ? `<p class="hint warn">${err}</p>` : ''}`;
 }
 
 // Launch details in place of tickets: the window, how firm the date is, and where people watch
@@ -601,12 +596,10 @@ function skyHTML(g) {
   const facts = skyFacts(g);
   return `<div class="block"><h4>Where to watch</h4>
     ${facts.length ? `<p class="hint" style="margin-bottom:10px">${esc(facts.join(' · '))}</p>` : ''}
-    <div class="skymap" data-id="${esc(g.id)}"></div>
-    <p class="skykey">${skyCast(g) ? '<i class="g4"></i>Clear <i class="g2"></i>Some cloud <i class="g1"></i>Cloudy or rain' : '<i class="g4"></i>Dark sky <i class="g2"></i>Rural sky <i></i>Some light pollution'}</p>
     <ol class="spots">${rows}</ol></div>`;
 }
 
-// A small map in each open sky card: every spot the event can be seen from, the top spots numbered.
+// A map on each sky card: every spot the event can be seen from, the top spots numbered.
 // Colored by the forecast once it reaches the date, by sky darkness before that.
 let skyMaps = [];
 function drawSkyMaps() {
@@ -618,7 +611,9 @@ function drawSkyMaps() {
       const g = games.find(x => x.id === el.dataset.id);
       if (!el.isConnected || el.dataset.on || !g?.sky) continue;
       el.dataset.on = '1';
-      const m = L.map(el, { worldCopyJump: true, scrollWheelZoom: false });
+      // on phones a swipe over the map scrolls the page; the + and - buttons zoom
+      const touch = matchMedia('(pointer: coarse)').matches;
+      const m = L.map(el, { worldCopyJump: true, scrollWheelZoom: false, dragging: !touch, touchZoom: !touch, tap: false });
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
       const cast = skyCast(g), fit = [];
       for (const p of g.sky.all) {
@@ -828,7 +823,7 @@ function cardHTML(g, rank, showDate) {
             <button class="btn ghost" data-do="ics" type="button">Add to calendar</button>
             <span class="muted" data-share-msg aria-live="polite"></span>
           </div>
-          <p class="hint" style="margin-top:10px">Something wrong here? <a href="${esc(reportUrl(g))}" target="_blank" rel="noopener">Report a problem</a> (opens GitHub, needs a free account).</p>
+          <p class="src"><a href="${esc(reportUrl(g))}" target="_blank" rel="noopener">Report a problem</a></p>
         </div>
         ${venueHTML(g, been)}
         <div class="block"><h4>Favorites</h4>
@@ -848,7 +843,8 @@ function cardHTML(g, rank, showDate) {
       </div>
       <div class="facts">${weatherFact(g)}${transitFact(g)}${tripFact(g)}</div>
       ${priceFact(g)}
-    </div>${detail}
+    </div>${g.sky ? `<div class="skyface"><div class="skymap" data-id="${esc(g.id)}"></div>
+      <p class="skykey">${skyCast(g) ? '<i class="g4"></i>Clear <i class="g2"></i>Some cloud <i class="g1"></i>Cloudy or rain' : '<i class="g4"></i>Dark sky <i class="g2"></i>Rural sky <i></i>Some light pollution'}</p></div>` : ''}${detail}
   </article>`;
 }
 
@@ -974,7 +970,7 @@ function weekendHTML(shown) {
   else if (wk.busy) body = `<p class="hint">Finding plans…</p>`;
   else if (!flightsDone) body = `<p class="hint">Waiting for the flight schedules.</p>`;
   else body = `<button class="btn ghost" type="button" data-do="wk-find">Find weekend plans</button>`;
-  return `<div class="pairs weekend"><h3>Weekend plans <span class="muted">two or three events in one trip, with the flights between them</span></h3>${body}</div>`;
+  return `<div class="pairs weekend"><h3>Weekend plans</h3>${body}</div>`;
 }
 async function findWeekends() {
   const shown = games.filter(passes), key = wkKey(shown);
@@ -1268,6 +1264,7 @@ function act(el) {
     case 'reset': resetFilters(); break;
     case 'jump': setAnchor(el.dataset.date); break;
     case 'more-games': listLimit += PAGE; render(); break;
+    case 'all-flights': if (g) { showAllFlights.add(g.id); render(); } break;
     case 'pair': {
       open.add(el.dataset.a); open.add(el.dataset.b); listLimit = Math.max(listLimit, games.length); render();   // both games must be on the page
       document.querySelector(`.game[data-id="${el.dataset.a}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1293,7 +1290,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=33')
+  airportLoad ||= fetch('data/airports.json?v=34')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
