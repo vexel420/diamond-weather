@@ -1,6 +1,7 @@
 {
-"about": "Matches ESPN hasn't listed yet: [start (UTC), home, away, stadium in js/abroad.js, round]. ESPN's own listing replaces these once it has that day.",
+"about": "Matches ESPN hasn't listed yet: [start (UTC), home, away, stadium in js/abroad.js, round]. ESPN's own listing replaces these once it has them. cwcLate lists the day-night Cricket World Cup matches, which start at 12:30 PM local time; the rest start at 10 AM.",
 "checked": "2026-12-25",
+"cwcLate": ["2027-10-08 c1476748", "2027-10-09 c59068", "2027-10-10 c1476748", "2027-10-11 c59537", "2027-10-12 c59098", "2027-10-13 c59147", "2027-10-15 c59545", "2027-10-16 c59159", "2027-10-17 c59545", "2027-10-19 c59089", "2027-10-20 c59545", "2027-10-21 c59098", "2027-10-22 c59120", "2027-10-23 c59079", "2027-10-27 c59079", "2027-10-31 c59120", "2027-11-02 c59068", "2027-11-03 c59089", "2027-11-06 c59042", "2027-11-09 c59159", "2027-11-12 c59068"],
 "six": [
 ["2027-02-05T20:10Z","Ireland","England","r16102",""],
 ["2027-02-06T14:10Z","Scotland","Italy","r16162",""],

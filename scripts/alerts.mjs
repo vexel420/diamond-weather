@@ -41,6 +41,7 @@ async function loadAll(sports, start, end) {
   if (sports.includes('nhl')) jobs.push(C.loadHockey(start, end));
   for (const s of sports) {
     if (C.ESPN_SPORTS.includes(s)) jobs.push(C.loadEspn(s, start, end));
+    if (s === 'kbo') jobs.push(C.loadKbo(start, end));
     if (['golf', 'tennis', 'racing'].includes(s)) jobs.push(C.loadTournaments(s, start, end));
     if (s === 'launch') jobs.push(C.loadLaunches(start, end));
     if (SHOWS.includes(s) && sgKey) jobs.push(C.loadShows(s, start, end, sgKey));
@@ -51,7 +52,7 @@ async function loadAll(sports, start, end) {
 
 const fmtDay = (date, opts = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
 const monthName = m => m ? new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1, 15)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'latest';
-const name = g => g.title || `${g.away.name} at ${g.home.name}`;
+const name = g => C.matchName(g);
 const deg = t => prefs.units === 'C' ? `${Math.round((t - 32) * 5 / 9)}°C` : `${Math.round(t)}°F`;
 const link = g => site ? ` · [open](${site}?date=${g.date})` : '';
 const air = a => C.AIRLINE_NAME[a] || a;

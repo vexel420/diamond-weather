@@ -32,7 +32,8 @@ const SPORTS = {
 // Leagues outside the US, with the letter their stadiums have in js/abroad.js
 const ABROAD = {
   epl: ['soccer/eng.1', 's'], liga: ['soccer/esp.1', 's'], seriea: ['soccer/ita.1', 's'], bund: ['soccer/ger.1', 's'],
-  ucl: ['soccer/uefa.champions', 's'], ligamx: ['soccer/mex.1', 's']
+  ucl: ['soccer/uefa.champions', 's'], ligamx: ['soccer/mex.1', 's'],
+  six: ['rugby/180659', 'r'], rwc: ['rugby/164205', 'r'], wwc: ['soccer/fifa.wwc', 's'], cwc: ['cricket/8039', 'c']
 };
 const onlyAbroad = process.argv.includes('--abroad');
 const COLLEGE = ['cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase'];

@@ -4,7 +4,7 @@ Pick the game by the forecast, the ride in from the airport, and whether you can
 Four tabs, plus Favorites:
 
 - **Pro:** MLB, Triple-A, NHL, NBA, NFL, MLS, WNBA, NWSL, golf (PGA Tour, LPGA), tennis (ATP, WTA) and racing (F1, NASCAR Cup, IndyCar).
-- **World:** soccer from the Premier League, La Liga, Serie A, the Bundesliga, the Champions League and Liga MX.
+- **World:** soccer from the Premier League, La Liga, Serie A, the Bundesliga, the Champions League and Liga MX; Korean baseball (KBO); rugby's Six Nations and the 2027 Rugby World Cup; and the 2027 Women's World Cup and Cricket World Cup.
 - **College:** FBS and FCS football, men's and women's Division I basketball, men's hockey and baseball, with a conference filter.
 - **Events:** rocket launches, airshows (Blue Angels, Thunderbirds, Oshkosh, SUN 'n FUN), festivals, parades and fireworks, national park events, peak fall color trips, sky events (meteor showers, eclipses, full and super moons, bright planets, northern lights, Space Station passes), Broadway, theater, stand-up comedy and concerts.
 
@@ -35,6 +35,8 @@ A static site: no build step and no server. Open `index.html` through any web se
 | MLB and Triple-A schedules | MLB Stats API | Loaded live in the browser |
 | NBA, NFL, MLS, WNBA, NWSL and college schedules | ESPN's public scoreboard feed | Loaded live in the browser. It is unofficial and undocumented, so ESPN could change it without notice. It also carries a "tickets from" price from Vivid Seats, used for NHL and MLB games too. |
 | Leagues abroad | ESPN's public scoreboard feed | Loaded live in the browser. Several leagues list a round on one placeholder day until TV picks the days; those matches are tagged "Day may change" (`SET_LATER` and `daysNotSet` in `js/core.js`). |
+| Korean baseball | The KBO's English schedule (eng.koreabaseball.com) | `scripts/build-kbo.py` saves the season to `data/kbo.json`; the daily schedule Action refreshes it. LG and Doosan play at Seoul Olympic Stadium from 2027 to 2031 while their new dome is built. Japan's league (NPB) is left out: its site doesn't allow its schedule to be reused. |
+| Rugby and World Cups | ESPN's scoreboard feed, with gaps filled from English Wikipedia | `data/fixtures.json` holds the 2027 Six Nations and the Rugby World Cup knockouts until ESPN lists them, and which Cricket World Cup matches are day-night (ESPN shows every match at 10 AM). |
 | Stadiums abroad | `js/abroad.js` | Positions from English Wikipedia and transit directions from the airports written by hand, by ESPN venue id. A stadium not in the file gets its city's position and airports from `data/venues.json`; the weekly build lists those under "No directions yet". |
 | Golf, tennis and racing | `data/events.json` | `scripts/build-events.mjs` reads each tour's season from ESPN. ESPN rarely says where these events are, so locations come from ESPN's city (tennis), the race name (NASCAR, IndyCar) or hand-written tables in the script (golf, F1, upcoming tennis). Events it cannot place still show, without weather or airports, and the script lists them. Refreshed weekly. |
 | College conferences | `data/conferences.json` | Each college team's conference per sport, from ESPN's conference lists, saved by `scripts/build-venues.mjs`. |

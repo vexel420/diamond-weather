@@ -20,7 +20,7 @@ spec.loader.exec_module(flights)
 PLENTY = 3000        # flights a year from the US that make connecting abroad unnecessary
 HUB = 150            # flights a year from the US for an airport to count as a place to connect
 # pages that go by another name than the airport list has
-TITLES = {'AGU': 'Aguascalientes International Airport', 'BSL': 'EuroAirport Basel Mulhouse Freiburg', 'LIL': 'Lille Airport', 'LIN': 'Linate Airport', 'MZT': 'Mazatlán International Airport',
+TITLES = {'AGU': 'Aguascalientes International Airport', 'CJJ': 'Cheongju International Airport', 'BSL': 'EuroAirport Basel Mulhouse Freiburg', 'LIL': 'Lille Airport', 'LIN': 'Linate Airport', 'MZT': 'Mazatlán International Airport',
           'SDR': 'Santander Airport', 'REC': 'Recife/Guararapes International Airport', 'SSA': 'Salvador Bahia Airport', 'TSV': 'Townsville Airport', 'NTL': 'Newcastle Airport (New South Wales)', 'TIJ': 'Tijuana International Airport', 'TRC': 'Torreón International Airport', 'TRS': 'Trieste Airport', 'VRN': 'Verona Villafranca Airport',
           'NCL': 'Newcastle International Airport', 'DGO': 'Durango International Airport', 'HMO': 'Hermosillo International Airport', 'MHH': 'Leonard M. Thompson International Airport', 'AXA': 'Clayton J. Lloyd International Airport',
           'ACA': 'Acapulco International Airport', 'GIG': 'Rio de Janeiro/Galeão International Airport', 'HAM': 'Hamburg Airport', 'LNZ': 'Linz Airport',

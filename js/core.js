@@ -1,6 +1,6 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { STADIUMS } from './abroad.js?v=38';
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=38';
+import { STADIUMS } from './abroad.js?v=39';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=39';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -178,17 +178,28 @@ const ESPN_PATH = {
   nba: 'basketball/nba', nfl: 'football/nfl', wnba: 'basketball/wnba', mls: 'soccer/usa.1', nwsl: 'soccer/usa.nwsl',
   cfb: 'football/college-football', fcs: 'football/college-football', mbb: 'basketball/mens-college-basketball',
   wbb: 'basketball/womens-college-basketball', mhk: 'hockey/mens-college-hockey', cbase: 'baseball/college-baseball',
-  epl: 'soccer/eng.1', liga: 'soccer/esp.1', seriea: 'soccer/ita.1', bund: 'soccer/ger.1', ucl: 'soccer/uefa.champions', ligamx: 'soccer/mex.1'
+  epl: 'soccer/eng.1', liga: 'soccer/esp.1', seriea: 'soccer/ita.1', bund: 'soccer/ger.1', ucl: 'soccer/uefa.champions', ligamx: 'soccer/mex.1',
+  six: 'rugby/180659', rwc: 'rugby/164205', wwc: 'soccer/fifa.wwc', cwc: 'cricket/8039'
 };
 // Leagues outside the US, with the letter their stadiums have in abroad.js
-const ABROAD_KEY = { epl: 's', liga: 's', seriea: 's', bund: 's', ucl: 's', ligamx: 's' };
+const ABROAD_KEY = { epl: 's', liga: 's', seriea: 's', bund: 's', ucl: 's', ligamx: 's', six: 'r', rwc: 'r', wwc: 's', cwc: 'c' };
+// World Cup matches are on neutral ground: "France vs Japan", not "Japan at France"
+const CUP_NAME = { ucl: 'Champions League', six: 'Six Nations', rwc: 'Rugby World Cup', wwc: "Women's World Cup", cwc: 'Cricket World Cup' };
+const NEUTRAL = new Set(['rwc', 'wwc', 'cwc']);
+// When each cup is played, so nothing is asked for outside it. The Six Nations is every February and March.
+const CUP_DATES = { rwc: ['2027-10-01', '2027-11-13'], wwc: ['2027-06-24', '2027-07-25'], cwc: ['2027-10-02', '2027-11-22'] };
+const cupOff = (sport, start, end) => CUP_DATES[sport] ? end < CUP_DATES[sport][0] || start > CUP_DATES[sport][1]
+  : sport === 'six' && start.slice(0, 4) === end.slice(0, 4) && (end.slice(5) < '01-31' || start.slice(5) > '03-31');
+// What a card, calendar entry or link calls the event. A round whose teams aren't known goes by its name.
+export const matchName = (g, part = 'name') => g.title || (g.round ? (part === 'short' ? g.round : `${CUP_NAME[g.sport]} ${/^Super/.test(g.round) ? g.round : g.round.toLowerCase()}`)
+  : g.vs ? `${g.home?.[part]} vs ${g.away?.[part]}` : `${g.away?.[part]} at ${g.home?.[part]}`);
 // groups=80 is the top football division (FBS), 81 the second (FCS), 50 Division I basketball
 const ESPN_EXTRA = { cfb: '&groups=80&limit=300', fcs: '&groups=81&limit=300', mbb: '&groups=50&limit=500', wbb: '&groups=50&limit=500', mhk: '&limit=200', cbase: '&limit=500' };
 const GAME_HOURS = { nba: 2.5, nfl: 3.25, wnba: 2.25, mls: 2, nwsl: 2, cfb: 3.5, fcs: 3.25, mbb: 2.25, wbb: 2.25, mhk: 2.6, cbase: 3.25,
-  epl: 2, liga: 2, seriea: 2, bund: 2, ucl: 2, ligamx: 2 };
+  epl: 2, liga: 2, seriea: 2, bund: 2, ucl: 2, ligamx: 2, six: 2, rwc: 2, wwc: 2, cwc: 8 };
 // When the start time is unknown, plan around an early start: arriving early beats missing kickoff
 const ASSUMED_START = { nba: 19 * 60, nfl: 12 * 60, wnba: 18 * 60, mls: 18 * 60, nwsl: 18 * 60, cfb: 12 * 60, fcs: 12 * 60, mbb: 17 * 60, wbb: 17 * 60, mhk: 18 * 60, cbase: 13 * 60,
-  epl: 12.5 * 60, liga: 14 * 60, seriea: 12.5 * 60, bund: 15.5 * 60, ucl: 18.75 * 60, ligamx: 17 * 60 };
+  epl: 12.5 * 60, liga: 14 * 60, seriea: 12.5 * 60, bund: 15.5 * 60, ucl: 18.75 * 60, ligamx: 17 * 60, six: 14 * 60, rwc: 12 * 60, wwc: 13 * 60, cwc: 10 * 60 };
 const INDOOR = new Set(['nba', 'wnba', 'mbb', 'wbb', 'mhk']);
 export const COLLEGE = new Set(['cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase']);
 
@@ -207,9 +218,17 @@ function espnStart(e, asked) {
 export const ESPN_SPORTS = Object.keys(ESPN_PATH);
 // "apertura---quarterfinals" or "round-of-16": the round, when it's a knockout one
 function roundName(slug) {
-  const m = (slug || '').match(/(round-of-\d+|knockout-round-playoffs?|quarterfinals?|semifinals?|finals?|third-place[a-z-]*|play-in[a-z-]*)$/);
+  const m = (slug || '').match(/(round-of-\d+|knockout-round-playoffs?|quarterfinals?|semifinals?|bronze-final|finals?|third-place[a-z-]*|play-in[a-z-]*)$/);
   return m ? (s => s[0].toUpperCase() + s.slice(1))(m[1].replace(/-/g, ' ')) : '';
 }
+// Cricket files the round under the match: "1st Semi-Final", "Super Sevens", or "Group A" (shown on the card too)
+const cricketRound = s => /semi/i.test(s || '') ? 'Semifinal' : s || '';
+// A knockout match whose teams aren't known yet: "TBD Home", "TBA", "Semifinal 1 Winner"
+const undecided = t => /^(tbd|tba|tbc)\b|\bwinner\b/i.test(t.name || '');
+const singular = s => s.replace(/finals$/, 'final').replace(/^Finals?$/, 'Final');
+// Matches announced but not in ESPN's feed yet, kept by hand in data/fixtures.json
+let fixtureFile = null;
+const fixtureTable = () => (fixtureFile ||= getJSON('data/fixtures.json').catch(() => ({})));
 // European leagues list a round on one placeholder day until TV picks the days. ESPN marks the time as unknown for most;
 // for the Premier League every match of the round simply has the same start. The last round really is played all at once.
 const SET_LATER = new Set(['liga', 'seriea', 'bund']);
@@ -275,7 +294,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=39').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -283,8 +302,11 @@ async function locateUnknown(list) {
   }
 }
 
+const RUGBY_LOGO = { England: 1, Scotland: 2, Ireland: 3, Wales: 4, France: 9, Italy: 20 };
+const HOME_NAME = { r16102: 'Aviva Stadium', r16701: 'Stade de France', r16727: 'Principality Stadium' };
 export async function loadEspn(sport, start, end) {
-  const [db, confs] = await Promise.all([venueTable(), conferenceTable()]);
+  if (cupOff(sport, start, end)) return [];
+  const [db, confs, fixtures] = await Promise.all([venueTable(), conferenceTable(), ['six', 'rwc', 'cwc'].includes(sport) ? fixtureTable() : {}]);
   const conf = confs[sport] || {};
   const college = COLLEGE.has(sport);
   const days = [];
@@ -301,6 +323,7 @@ export async function loadEspn(sport, start, end) {
     const home = c?.competitors?.find(t => t.homeAway === 'home'), away = c?.competitors?.find(t => t.homeAway === 'away');
     if (!home || !away) continue;
     let v = c.venue || {}, addr = v.address || {};
+    if (letter === 'r' && !addr.country) addr = { city: addr.city, country: addr.state };   // rugby files the country as the state
     // ESPN numbers soccer stadiums separately, so they are saved with an s in front
     let known = letter || usSoccer ? db.venues?.[(letter || 's') + v.id] : db.venues?.[String(v.id)];
     const abroad = letter && STADIUMS[letter + v.id];
@@ -335,21 +358,33 @@ export async function loadEspn(sport, start, end) {
       const rank = t.curatedRank?.current;
       return {
         name: t.team.displayName || t.team.name || t.team.abbreviation,
-        short: (rank && rank <= 25 ? `#${rank} ` : '') + ((college && t.team.location) || t.team.shortDisplayName || t.team.name || t.team.abbreviation),
+        short: (rank && rank <= 25 ? `#${rank} ` : '') + ((college && t.team.location) || (sport === 'cwc' && t.team.displayName) || t.team.shortDisplayName || t.team.name || t.team.abbreviation).replace('United States of America', 'USA'),
         logo: t.team.logo || '', record: t.records?.[0]?.summary || ''
       };
     };
     const A = team(away), H = team(home);
+    const round = sport === 'cwc' ? cricketRound(c.description) : letter ? singular(roundName(e.season?.slug)) : '';
+    const openA = letter && undecided(A), openH = letter && undecided(H);
+    if (openA) A.short = A.name = 'To be decided';
+    if (openH) H.short = H.name = 'To be decided';
     const confA = conf[away.team.id], confH = conf[home.team.id];
     const st = e.status?.type || {};
     const headline = (c.notes?.[0]?.headline || '').replace(/\s+presented by.*$/i, '').trim();
     const post = e.season?.type === 3;
     const loose = !st.completed && (letter && SET_LATER.has(sport) && c.timeValid === false || daysNotSet(sport, page));
     const tk = c.tickets?.[0];
+    const when = espnStart(e, days[pi]);
+    // ESPN gives cricket a placeholder time; the published ones are 10 AM, or 12:30 PM for day-night matches
+    const cricket = sport === 'cwc' && c.timeValid === false && abroad && !when.lost;
+    if (cricket) {
+      const day = dateInZone(when.at, abroad.tz);
+      when.at = zonedTime(day, (fixtures.cwcLate || []).includes(`${day} c${v.id}`) ? 12.5 * 60 : 10 * 60, abroad.tz);
+    }
     out.push({
-      id: `e${e.id}`, sport, ...(when => ({ rawStart: when.at, timeLost: when.lost, tbd: c.timeValid === false || when.lost || loose, loose }))(espnStart(e, days[pi])),
+      id: `e${e.id}`, sport, rawStart: when.at, timeLost: when.lost, tbd: (c.timeValid === false && !cricket) || when.lost || loose, loose,
+      vs: NEUTRAL.has(sport), round: openA && openH ? round || 'Match' : '',
       status: st.name === 'STATUS_SCHEDULED' ? '' : (st.description || ''),
-      label: headline.length && headline.length <= 34 ? headline : post ? (sport === 'cfb' ? 'Bowl game' : college ? 'Postseason' : 'Playoffs') : (letter ? roundName(e.season?.slug) : '') || (c.neutralSite ? 'Neutral site' : ''),
+      label: headline.length && headline.length <= 34 ? headline : post ? (sport === 'cfb' ? 'Bowl game' : college ? 'Postseason' : 'Playoffs') : (openA && openH ? '' : round) || (c.neutralSite && !NEUTRAL.has(sport) ? 'Neutral site' : ''),
       college, confs: [confA, confH].filter(Boolean), confGame: confA && confA === confH && confA !== 'Independent' ? confA : '',
       away: A, home: H,
       venue: campus ? `${home.team.location || H.short} campus` : (shared?.name || abroad?.name || v.fullName || 'Venue to be announced').replace(/\s*\([^)]*\)$/, ''),
@@ -357,12 +392,22 @@ export async function loadEspn(sport, start, end) {
       tz: (shared || abroad)?.tz || known?.[2] || 'America/New_York',
       lat: (shared || abroad || { lat: known?.[0] }).lat, lon: (shared || abroad || { lon: known?.[1] }).lon,
       place: { city: addr.city || '', state: addr.state || '', country: addr.country || '' },
-      info, indoor: INDOOR.has(sport) || v.indoor === true, roof: '', hours: GAME_HOURS[sport],
+      info, indoor: INDOOR.has(sport) || v.indoor === true || !!abroad?.indoor, roof: abroad?.roof || '', hours: GAME_HOURS[sport],
       note: [A.record && H.record ? `Records: ${A.short} ${A.record}, ${H.short} ${H.record}.` : '',
         usual ? `ESPN hasn't listed the stadium yet, so this is ${H.short}'s usual home.` : '',
         campus ? "ESPN doesn't say which field this game is on, so the location shown is the home school's campus." : ''].filter(Boolean).join(' '),
       affiliate: '', teamLink: null,
       ...espnPrice(tk)
+    });
+  }
+  for (const [t, h, a, key, label] of fixtures[sport] || []) {
+    const at = new Date(t).getTime(), s = STADIUMS[key];
+    if (out.some(g => (g.venueKey === `e${key}` && Math.abs(g.rawStart - at) < 12 * 3600000) || (h && g.home.name === h && Math.abs(g.rawStart - at) < 4 * 86400000))) continue;
+    const side = n => ({ name: n, short: n, logo: RUGBY_LOGO[n] ? `https://a.espncdn.com/i/teamlogos/rugby/teams/500/${RUGBY_LOGO[n]}.png` : '', record: '' });
+    out.push({
+      id: `f${sport}${t.slice(0, 13)}${key}`, sport, rawStart: at, tbd: false, status: '', vs: NEUTRAL.has(sport), round: h ? '' : label, label: h ? label : '',
+      confs: [], confGame: '', away: side(a), home: side(h), venue: s.name || HOME_NAME[key], venueKey: `e${key}`, city: s.city, tz: s.tz, lat: s.lat, lon: s.lon, place: {},
+      info: { city: s.city, level: s.level, routes: s.routes }, indoor: false, roof: s.roof || '', hours: GAME_HOURS[sport], note: '', affiliate: '', teamLink: null, price: null, priceSrc: null
     });
   }
   await locateUnknown(out);
@@ -413,7 +458,7 @@ export async function attachEspnPrices(list, start, end) {
 let eventDb = null;
 async function eventTable() {
   if (!eventDb) {
-    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=38').catch(() => ({ events: [] }))]);
+    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=39').catch(() => ({ events: [] }))]);
     eventDb = { ...a, events: [...a.events, ...b.events].sort((x, y) => x.s.localeCompare(y.s)) };
     for (const d of [a, b]) for (const [code, x] of Object.entries(d.airports || {})) AIRPORTS[code] ||= x;
   }
@@ -508,7 +553,7 @@ export const launchUpdated = () => launchDb?.updated || null;
 let skyDb = null;
 async function skyTable() {
   if (!skyDb) {
-    skyDb = await getJSON('data/sky.json?v=38');
+    skyDb = await getJSON('data/sky.json?v=39');
     for (const [code, a] of Object.entries(skyDb.airports || {})) AIRPORTS[code] ||= a;
   }
   return skyDb;
@@ -631,7 +676,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=39').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -668,8 +713,43 @@ export async function loadShows(kind, start, end, key) {
   return out;
 }
 
-// The first day after `after` with games, from ESPN's season calendar
+// Korean baseball, from the league's own schedule (scripts/build-kbo.py)
+const KBO_TEAMS = { DOOSAN: 'Doosan Bears', HANWHA: 'Hanwha Eagles', KIA: 'Kia Tigers', KIWOOM: 'Kiwoom Heroes', KT: 'KT Wiz', LG: 'LG Twins', LOTTE: 'Lotte Giants', NC: 'NC Dinos', SAMSUNG: 'Samsung Lions', SSG: 'SSG Landers' };
+let kboCache = null;
+export async function loadKbo(start, end) {
+  [kboCache] = await Promise.all([kboCache || getJSON('data/kbo.json'), venueTable()]);
+  const out = [];
+  for (const [i, [t, away, home, park, status]] of kboCache.games.entries()) {
+    const date = t.slice(0, 10);
+    if (date < start || date > end) continue;
+    const s = STADIUMS['k' + park], town = park[0] + park.slice(1).toLowerCase();
+    const team = c => ({ name: KBO_TEAMS[c] || c, short: (KBO_TEAMS[c] || c).split(' ')[0], logo: '' });
+    out.push({
+      id: `k${t}${home}${kboCache.games.slice(0, i).some(x => x[0] === t && x[2] === home) ? 'b' : ''}`, sport: 'kbo', date, start: new Date(`${t}:00+09:00`).getTime(), tbd: false, status: status || '', label: '',
+      away: team(away), home: team(home), venue: s?.name || `${town} ballpark`, venueKey: `ek${park}`, city: s?.city || `${town}, South Korea`, tz: 'Asia/Seoul', lat: s?.lat, lon: s?.lon,
+      place: { city: town, state: '', country: 'South Korea' }, info: s ? { city: s.city, level: s.level, routes: s.routes } : null,
+      indoor: !!s?.indoor, roof: '', hours: 3.2, note: '', affiliate: '', teamLink: null, price: null, priceSrc: null
+    });
+  }
+  await locateUnknown(out);
+  return out;
+}
+export async function nextKboDate(after) {
+  kboCache ||= await getJSON('data/kbo.json');
+  return kboCache.games.map(g => g[0].slice(0, 10)).find(d => d > after) || null;
+}
+
+// The first day after `after` with games, from ESPN's season calendar or the fixtures kept by hand
 export async function nextEspnDate(sport, after) {
+  const listed = ['six', 'rwc'].includes(sport) ? (await fixtureTable())[sport] || [] : [];
+  const [feed, hand] = await Promise.all([nextInFeed(sport, after), listed.map(f => dateInZone(new Date(f[0]).getTime(), STADIUMS[f[3]].tz)).find(d => d > after) || null]);
+  return [feed, hand].filter(Boolean).sort()[0] || null;
+}
+async function nextInFeed(sport, after) {
+  if (CUP_DATES[sport]) {
+    if (after < CUP_DATES[sport][0]) return CUP_DATES[sport][0];
+    if (after >= CUP_DATES[sport][1]) return null;
+  }
   const d = await getJSON(`${ESPN}/${ESPN_PATH[sport]}/scoreboard${ESPN_EXTRA[sport] ? '?' + ESPN_EXTRA[sport].slice(1) : ''}`, 15000);
   const L = d.leagues?.[0];
   if (!L) return null;
@@ -678,7 +758,8 @@ export async function nextEspnDate(sport, after) {
   }
   if (ABROAD_KEY[sport]) {
     // cups list their rounds instead of days, so look a month at a time
-    const [y, m] = after.split('-').map(Number);
+    const round = (L.calendar || []).flatMap(s => s.entries || []).find(r => (r.endDate || '').slice(0, 10) > after);
+    const [y, m] = [after, (round?.startDate || '').slice(0, 10)].sort().pop().split('-').map(Number);
     for (let k = 0; k < 4; k++) {
       const at = new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 7);
       const page = await getJSON(`${ESPN}/${ESPN_PATH[sport]}/scoreboard?dates=${at.replace('-', '')}&limit=300`, 15000);
@@ -947,10 +1028,10 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=38').then(d => { for (const a of d.list) { zones[a[0]] = d.zones[a[6]]; places.set(a[0], [a[4], a[5]]); } }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=39').then(d => { for (const a of d.list) { zones[a[0]] = d.zones[a[6]]; places.set(a[0], [a[4], a[5]]); } }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   // the routes abroad are a bigger download, so only when something on the list is outside the US
-  if (listed && [...codes].some(c => !listed.has(c))) intlLoaded ||= getJSON('data/flights/intl.json?v=38', 15000, 1).then(d => {
+  if (listed && [...codes].some(c => !listed.has(c))) intlLoaded ||= getJSON('data/flights/intl.json?v=39', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
     Object.assign(AIRLINE_NAME, d.names);
     for (const [o, dst, op, flights, full, seats, mins, since, sold] of d.s) {
@@ -958,7 +1039,7 @@ export async function attachFlights(list, prefs) {
       if (!intl.from.has(o)) intl.from.set(o, []); intl.from.get(o).push(row);
       if (!intl.to.has(dst)) intl.to.set(dst, []); intl.to.get(dst).push(row);
     }
-    return getJSON('data/flights/onward.json?v=38', 15000, 1).then(x => { onward = x.to; }).catch(() => {});
+    return getJSON('data/flights/onward.json?v=39', 15000, 1).then(x => { onward = x.to; }).catch(() => {});
   }).catch(() => { intlLoaded = null; });
   await Promise.all([zonesLoaded, intlLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
@@ -1157,7 +1238,7 @@ function searchNow(F, T, from, to, day, notBefore, deadline, ok, stops) {
 const top8 = list => [...new Set([...list.filter(i => i.legs.length === 1).slice(0, 3), ...list])].slice(0, 8).sort((a, b) => a.dep - b.dep);
 // Sports where leaving before the end still makes the trip worth it. Not shows or concerts: there the end is the point.
 const LEAVE_EARLY = new Set(['mlb', 'aaa', 'cbase', 'nhl', 'mhk', 'nba', 'wnba', 'mbb', 'wbb', 'nfl', 'cfb', 'fcs', 'mls', 'nwsl', 'golf', 'tennis', 'racing',
-  'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx']);
+  'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx', 'kbo', 'six', 'rwc', 'wwc', 'cwc']);
 // The latest you can leave your seat for a flight: out of the venue, the ride to the airport, and security
 export const leaveBy = (dep, mins) => dep - (EXIT + mins + CHECKIN) * 60000;
 const lfOf = l => loadFactor(l.from, l.to, l.op || l.air, +dateInZone(l.dep, tzOf(l.from) || 'UTC').slice(5, 7));
@@ -1550,7 +1631,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=39').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));
@@ -1664,7 +1745,7 @@ export async function attachPrices(list, start, end, clientId) {
 
 export function ticketLinks(g) {
   const when = new Date(g.start).toLocaleDateString('en-US', { timeZone: g.tz, year: 'numeric', month: 'short', day: 'numeric' });
-  const what = g.title || `${g.away.name} at ${g.home.name}`;
+  const what = matchName(g);
   return {
     vivid: g.vividUrl || null,
     seatgeek: g.sgUrl || `https://seatgeek.com/search?q=${encodeURIComponent(what)}`,

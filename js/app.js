@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=38';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=39';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
-  loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
+  loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadKbo, nextKboDate, matchName, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=38';
+} from './core.js?v=39';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,14 +13,15 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const TABS = {
   pro: [['mlb', 'MLB'], ['aaa', 'Triple-A'], ['nhl', 'NHL'], ['nba', 'NBA'], ['nfl', 'NFL'], ['mls', 'MLS'], ['wnba', 'WNBA'], ['nwsl', 'NWSL'],
     ['golf', 'Golf'], ['tennis', 'Tennis'], ['racing', 'Racing']],
-  world: [['epl', 'Premier League'], ['liga', 'La Liga'], ['seriea', 'Serie A'], ['bund', 'Bundesliga'], ['ucl', 'Champions League'], ['ligamx', 'Liga MX']],
+  world: [['epl', 'Premier League'], ['liga', 'La Liga'], ['seriea', 'Serie A'], ['bund', 'Bundesliga'], ['ucl', 'Champions League'], ['ligamx', 'Liga MX'],
+    ['kbo', 'Korean baseball'], ['six', 'Six Nations'], ['rwc', 'Rugby World Cup'], ['wwc', "Women's World Cup"], ['cwc', 'Cricket World Cup']],
   college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']],
   events: [['launch', 'Rocket launches'], ['sky', 'Sky events'], ['airshow', 'Airshows'], ['festival', 'Festivals'], ['park', 'Park events'], ['fall', 'Fall color'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy'], ['concert', 'Concerts']]
 };
 const ALL_TABS = Object.values(TABS).flat();
 const ALL_SPORTS = ALL_TABS.map(x => x[0]);
 const WORLD = new Set(TABS.world.map(x => x[0]));
-const SOCCER = new Set(['mls', 'nwsl', 'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx']);
+const SOCCER = new Set(['mls', 'nwsl', 'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx', 'wwc']);
 const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
 const NO_PRICE = new Set(['launch', 'sky', 'airshow', 'festival', 'park', 'fall']);   // free to watch, or no price feed
 const noun = (n = 2) => prefs.tab === 'events' ? (n === 1 ? 'event' : 'events') : (n === 1 ? 'game' : 'games');
@@ -96,11 +97,11 @@ const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} m
 const LEAGUE_NAME = Object.fromEntries(ALL_TABS.map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
 const SPORT_NAME = { ...Object.fromEntries(ALL_TABS), launch: 'Rocket launch', sky: 'Sky event', airshow: 'Airshow', festival: 'Festival', park: 'Park event', fall: 'Fall color', concert: 'Concert' };
 const START_WORD = { mlb: 'first pitch', aaa: 'first pitch', nhl: 'puck drop', nba: 'tip-off', nfl: 'kickoff', mls: 'kickoff', wnba: 'tip-off', nwsl: 'kickoff',
-  epl: 'kickoff', liga: 'kickoff', seriea: 'kickoff', bund: 'kickoff', ucl: 'kickoff', ligamx: 'kickoff',
+  epl: 'kickoff', liga: 'kickoff', seriea: 'kickoff', bund: 'kickoff', ucl: 'kickoff', ligamx: 'kickoff', kbo: 'first pitch', six: 'kickoff', rwc: 'kickoff', wwc: 'kickoff', cwc: 'the first ball',
   golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch',
   launch: 'liftoff', sky: 'peak viewing', airshow: 'the show', festival: 'the start', park: 'the start', fall: 'the drive', broadway: 'curtain', theater: 'curtain', comedy: 'the show', concert: 'the show' };
 const PLACE_WORD = { mlb: 'ballpark', aaa: 'ballpark', nhl: 'arena', nba: 'arena', nfl: 'stadium', mls: 'stadium', wnba: 'arena', nwsl: 'stadium',
-  epl: 'stadium', liga: 'stadium', seriea: 'stadium', bund: 'stadium', ucl: 'stadium', ligamx: 'stadium',
+  epl: 'stadium', liga: 'stadium', seriea: 'stadium', bund: 'stadium', ucl: 'stadium', ligamx: 'stadium', kbo: 'ballpark', six: 'stadium', rwc: 'stadium', wwc: 'stadium', cwc: 'ground',
   golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark',
   launch: 'viewing spots', sky: 'viewing spot', airshow: 'show site', festival: 'festival', park: 'park', fall: 'scenic area', broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
 
@@ -131,7 +132,7 @@ const SOURCES = [
   { label: 'Golf', sports: ['golf'], load: (a, b) => loadTournaments('golf', a, b), next: e => nextEventDate('golf', e) },
   { label: 'Tennis', sports: ['tennis'], load: (a, b) => loadTournaments('tennis', a, b), next: e => nextEventDate('tennis', e) },
   { label: 'Racing', sports: ['racing'], load: (a, b) => loadTournaments('racing', a, b), next: e => nextEventDate('racing', e) },
-  ...TABS.world.map(([k, label]) => ({ label, sports: [k], load: (a, b) => loadEspn(k, a, b), next: e => nextEspnDate(k, e) })),
+  ...TABS.world.map(([k, label]) => ({ label, sports: [k], ...(k === 'kbo' ? { load: loadKbo, next: nextKboDate } : { load: (a, b) => loadEspn(k, a, b), next: e => nextEspnDate(k, e) }) })),
   { label: 'FBS football', sports: ['cfb'], load: (a, b) => loadEspn('cfb', a, b), next: e => nextEspnDate('cfb', e) },
   { label: 'FCS football', sports: ['fcs'], load: (a, b) => loadEspn('fcs', a, b), next: e => nextEspnDate('fcs', e) },
   { label: "Men's college basketball", sports: ['mbb'], load: (a, b) => loadEspn('mbb', a, b), next: e => nextEspnDate('mbb', e) },
@@ -286,7 +287,7 @@ function progressAt(g, ms) {
   const mins = (ms - g.start) / 60000, f = mins / (g.hours * 60), sp = g.sport;
   if (f <= 0) return 'before the start';
   if (f >= 1) return 'after the end';
-  if (['mlb', 'aaa', 'cbase'].includes(sp)) return `about the ${ordinal(Math.min(9, Math.floor(f * 9) + 1))} inning`;
+  if (['mlb', 'aaa', 'cbase', 'kbo'].includes(sp)) return `about the ${ordinal(Math.min(9, Math.floor(f * 9) + 1))} inning`;
   if (sp === 'nhl' || sp === 'mhk') return f < 0.25 ? 'in the 1st period' : f < 0.36 ? 'at the first intermission' : f < 0.62 ? 'in the 2nd period' : f < 0.72 ? 'at the second intermission' : 'in the 3rd period';
   if (sp === 'mbb') return f < 0.47 ? 'in the 1st half' : f < 0.55 ? 'around halftime' : 'in the 2nd half';
   if (['nba', 'wnba', 'wbb', 'nfl', 'cfb', 'fcs'].includes(sp)) return f < 0.24 ? 'in the 1st quarter' : f < 0.47 ? 'in the 2nd quarter' : f < 0.55 ? 'around halftime' : f < 0.78 ? 'in the 3rd quarter' : 'in the 4th quarter';
@@ -660,7 +661,7 @@ function shareUrl(g) {
 // A prefilled GitHub issue that names the event, so testers only describe what looks wrong
 const REPO = 'https://github.com/vexel420/diamond-weather';
 function reportUrl(g) {
-  const title = g.title || `${g.away?.name} at ${g.home?.name}`;
+  const title = matchName(g);
   const lines = [
     '**What looks wrong?**', '', '', '**What did you expect?**', '', '', '---',
     `Event: ${title}`, `Date: ${g.date}${g.tbd ? ' (time not confirmed)' : ''}`, `Kind: ${SPORT_NAME[g.sport] || g.sport}`,
@@ -674,7 +675,7 @@ function reportUrl(g) {
   return u.toString();
 }
 async function shareGame(g, row) {
-  const url = shareUrl(g), title = g.title || `${g.away.name} at ${g.home.name}`;
+  const url = shareUrl(g), title = matchName(g);
   const say = t => { const m = row.querySelector('[data-share-msg]'); if (m) m.textContent = t; };
   if (navigator.share) { try { await navigator.share({ title, text: `${title}, ${niceDate(g.date, { month: 'short', day: 'numeric' })}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { prompt('Copy this link:', url); }
@@ -682,7 +683,7 @@ async function shareGame(g, row) {
 const icsTime = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const icsText = s => String(s).replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
 function downloadIcs(g) {
-  const title = g.title || `${g.away.name} at ${g.home.name}`, stamp = icsTime(Date.now()), events = [];
+  const title = matchName(g), stamp = icsTime(Date.now()), events = [];
   const add = (uid, start, end, summary, where, desc) => events.push(['BEGIN:VEVENT', `UID:${uid}@diamond-weather`, `DTSTAMP:${stamp}`,
     `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(end)}`, `SUMMARY:${icsText(summary)}`, where ? `LOCATION:${icsText(where)}` : '', desc ? `DESCRIPTION:${icsText(desc)}` : ''].filter(Boolean).join('\r\n') + '\r\nEND:VEVENT');
   add(g.id, g.start, g.start + (g.hours || 3) * 3600000, title, [g.venue, g.city].filter(Boolean).join(', '),
@@ -847,7 +848,7 @@ function cardHTML(g, rank, showDate) {
         ${venueHTML(g, been)}
         <div class="block"><h4>Favorites</h4>
           <div class="acts stars">
-            ${[g.away, g.home].filter(t => t?.name).map(t => { const on = isFavTeam(g.sport, t.name); return `<button class="btn ghost" data-do="fav-team" data-team="${esc(t.name)}" data-short="${esc(t.short)}" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>${esc(t.short)}</button>`; }).join('')}
+            ${[g.away, g.home].filter(t => t?.name && t.name !== 'To be decided').map(t => { const on = isFavTeam(g.sport, t.name); return `<button class="btn ghost" data-do="fav-team" data-team="${esc(t.name)}" data-short="${esc(t.short)}" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>${esc(t.short)}</button>`; }).join('')}
             ${(on => `<button class="btn ghost" data-do="fav-league" aria-pressed="${on}" type="button"><span class="st" aria-hidden="true">${on ? '★' : '☆'}</span>All ${esc(LEAGUE_NAME[g.sport])}</button>`)(prefs.favLeagues.includes(g.sport))}
           </div>
         </div>
@@ -857,7 +858,7 @@ function cardHTML(g, rank, showDate) {
     <div class="game-main" role="button" tabindex="0" aria-expanded="${isOpen}" data-do="toggle">
       <div class="who">
         <div class="eyebrow">${when}${tags.join('')}</div>
-        <div class="teams">${g.title ? `<span class="t title">${esc(g.title)}</span>` : `${teamHTML(g.away)}<span class="at">at</span>${teamHTML(g.home)}`}</div>
+        <div class="teams">${g.title || g.round ? `<span class="t title">${esc(g.title || g.round)}</span>` : g.vs ? `${teamHTML(g.home)}<span class="at">vs</span>${teamHTML(g.away)}` : `${teamHTML(g.away)}<span class="at">at</span>${teamHTML(g.home)}`}</div>
         <div class="venue${g.sky ? ' sky-line' : ''}">${g.sky ? `Best view: <b>${esc(g.venue)}</b>, ${esc(g.city)}${g.sky.spots.length > 1 ? ` · ${g.sky.spots.length - 1} more spot${g.sky.spots.length > 2 ? 's' : ''}` : ''}` : `${esc(g.venue)}${g.city ? ', ' + esc(WORLD.has(g.sport) ? g.city.replace(/, [^,]+$/, '') : g.city) : ''}`}${g.multiDay ? `, ${shortDate(g.first)} to ${shortDate(g.last)}` : ''}${isSaved ? ', saved' : ''}</div>
       </div>
       <div class="facts">${weatherFact(g)}${transitFact(g)}${tripFact(g)}</div>
@@ -943,7 +944,7 @@ function mapView(shown) {
 const wk = { key: '', busy: false, plans: null };
 const wkKey = shown => `${loadSeq}|${homesOf(prefs).join()}|${prefs.airlines.join()}|${prefs.stops}|${prefs.cushion}|${prefs.earliest}|${shown.map(g => g.id).join()}`;
 const placeName = g => g.info?.city || g.city || g.venue;
-const eventName = g => g.title || `${g.away.short} at ${g.home.short}`;
+const eventName = g => matchName(g, 'short');
 function itinShort(it) {
   const f = it.legs[0], l = it.legs[it.legs.length - 1], name = a => AIRLINE_NAME[a] || a;
   return `${name(f.air)} ${f.num}${it.legs.length > 1 ? ` via ${f.to}` : ''}, ${clock(it.dep, AIRPORTS[f.from]?.[3])} to ${clock(it.arr, AIRPORTS[l.to]?.[3])}`;
@@ -1002,7 +1003,7 @@ async function findWeekends() {
 function pairsHTML() {
   if (!pairs.length) return '';
   return `<div class="pairs"><h3>Two games, one trip</h3><div class="pair-row">${pairs.map(p => {
-    const leg = g => `<div class="leg"><time>${clock(g.start, g.tz)}</time><b>${esc(g.away.short)} at ${esc(g.home.short)}</b></div>`;
+    const leg = g => `<div class="leg"><time>${clock(g.start, g.tz)}</time><b>${esc(matchName(g, 'short'))}</b></div>`;
     const where = p.sameDay ? `${shortDate(p.a.date)}, same day` : `${shortDate(p.a.date)} and ${niceDate(p.b.date, { weekday: 'short' })}`;
     const apart = p.a.venueKey === p.b.venueKey || p.a.venue === p.b.venue ? 'same venue' : p.dist < 1 ? 'next door' : `${Math.round(p.dist)} mi apart`;
     return `<button class="pair" type="button" data-do="pair" data-a="${p.a.id}" data-b="${p.b.id}">
@@ -1051,7 +1052,7 @@ function render() {
     notice.innerHTML = keyNote;
     const picked = prefs.tab === 'events' ? 'the events you picked' : 'the sports you picked';
     list.innerHTML = `<div class="empty"><h3>No ${noun()} ${prefs.span === 1 ? 'on' : 'from'} ${esc(range)}</h3>
-      <p>${nextDate ? `The next ${noun()} in ${prefs.tab === 'fav' ? 'your favorites' : picked} are on ${esc(niceDate(nextDate))}.` : prefs.tab === 'fav' ? 'None of your favorites play on these dates.' : `Nothing is on the calendar for these dates in ${picked}.`}</p>
+      <p>${nextDate ? `The next ${noun()} in ${prefs.tab === 'fav' ? 'your favorites' : picked} are on ${esc(niceDate(nextDate, { weekday: 'long', month: 'long', day: 'numeric', ...(nextDate.slice(0, 4) !== todayStr().slice(0, 4) ? { year: 'numeric' } : {}) }))}.` : prefs.tab === 'fav' ? 'None of your favorites play on these dates.' : `Nothing is on the calendar for these dates in ${picked}.`}</p>
       ${!nextDate && prefs.tab === 'fav' && prefs.span < 7 ? `<div class="acts"><button class="btn primary" data-do="span7" type="button">Look at 7 days</button></div>` : ''}
       ${nextDate ? `<div class="acts"><button class="btn primary" data-do="jump" data-date="${nextDate}" type="button">Go to ${esc(niceDate(nextDate, { month: 'long', day: 'numeric' }))}</button></div>` : ''}</div>`;
     return;
@@ -1252,7 +1253,7 @@ function act(el) {
     case 'ics': if (g) downloadIcs(g); break;
     case 'watch': if (g) {
       if (watchOf(g)) prefs.watch = prefs.watch.filter(w => w.id !== g.id);
-      else if (g.price != null) prefs.watch.push({ id: g.id, sport: g.sport, date: g.date, title: g.title || `${g.away.name} at ${g.home.name}`, venue: g.venue, price: g.price, src: g.priceSrc || 'Vivid Seats', at: Date.now() });
+      else if (g.price != null) prefs.watch.push({ id: g.id, sport: g.sport, date: g.date, title: matchName(g), venue: g.venue, price: g.price, src: g.priceSrc || 'Vivid Seats', at: Date.now() });
       store(); render();
     } break;
     case 'wk-find': findWeekends(); break;
@@ -1320,7 +1321,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=38')
+  airportLoad ||= fetch('data/airports.json?v=39')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

@@ -10,6 +10,7 @@ const FR = at('Europe/Paris', 'France'), NL = at('Europe/Amsterdam', 'Netherland
 const MX = at('America/Mexico_City', 'Mexico'), BR = at('America/Sao_Paulo', 'Brazil');
 const AU = (tz, ...x) => at(`Australia/${tz}`, 'Australia')(...x);
 
+const KR = at('Asia/Seoul', 'South Korea');
 const ZA = at('Africa/Johannesburg', 'South Africa'), ZW = at('Africa/Harare', 'Zimbabwe');
 
 const EUSTON = 'Elizabeth line to Tottenham Court Road, Northern line to Euston, then a train to';
@@ -232,7 +233,7 @@ export const STADIUMS = {
   r16317: AU('Brisbane', 'Brisbane', -27.4647, 153.0094, 4, [r('BNE', 45, 'Airtrain to Roma Street, about 25 minutes, then a 15 minute walk.')], 'Brisbane Stadium'),
   r16575: AU('Sydney', 'Sydney', -33.8892, 151.2253, 4, [r('SYD', 40, 'Train to Central, about 12 minutes, then the L2 light rail to Moore Park and a 5 minute walk.')], 'Sydney Football Stadium'),
   r16728: AU('Sydney', 'Sydney', -33.8472, 151.0631, 4, [r('SYD', 65, 'Train to Central, about 12 minutes, then a train to Olympic Park and a 5 minute walk.')], 'Stadium Australia'),
-  r16743: AU('Melbourne', 'Melbourne', -37.8164, 144.9475, 3, [r('MEL', 40, 'SkyBus to Southern Cross, about 30 minutes, then the footbridge to the stadium.')], 'Docklands Stadium'),
+  r16743: { roof: 'Retractable roof', ...AU('Melbourne', 'Melbourne', -37.8164, 144.9475, 3, [r('MEL', 40, 'SkyBus to Southern Cross, about 30 minutes, then the footbridge to the stadium.')], 'Docklands Stadium') },
   r16814: AU('Adelaide', 'Adelaide', -34.9156, 138.5961, 3, [r('ADL', 40, 'City bus to North Terrace, about 25 minutes, then a 10 minute walk over the river.')], 'Adelaide Oval'),
   r153690: AU('Sydney', 'Newcastle', -32.9189, 151.7267, 2, [r('NTL', 35, 'A rideshare takes about 30 minutes.'),
     r('SYD', 200, 'Train to Central, another to Broadmeadow, about 2 hours 30 minutes, then a 20 minute walk.')], 'Newcastle Stadium'),
@@ -265,5 +266,26 @@ export const STADIUMS = {
   c59545: ZW('Harare', -17.8142, 31.0506, 2, [r('HRE', 30, 'A taxi takes about 25 minutes.')], 'Harare Sports Club'),
   c59537: ZW('Bulawayo', -20.145, 28.5889, 2, [r('BUQ', 35, 'A taxi takes about 30 minutes.')], 'Queens Sports Club'),
   c1556782: ZW('Victoria Falls', -17.9864, 25.8172, 2, [r('VFA', 20, 'A taxi takes about 15 minutes.')], 'Mosi-oa-Tunya Stadium'),
-  c1476748: at('Africa/Windhoek', 'Namibia')('Windhoek', -22.6059, 17.0875, 1, [r('WDH', 50, 'The airport is 28 miles east of the city. A taxi takes about 45 minutes.')], 'Namibia Cricket Ground')
+  c1476748: at('Africa/Windhoek', 'Namibia')('Windhoek', -22.6059, 17.0875, 1, [r('WDH', 50, 'The airport is 28 miles east of the city. A taxi takes about 45 minutes.')], 'Namibia Cricket Ground'),
+
+  // ── Korean baseball, by the ballpark name in the league's schedule ──
+  // LG and Doosan play in the Olympic Stadium from 2027 to 2031, while a dome goes up on the old ballpark next door
+  kJAMSIL: KR('Seoul', 37.5159, 127.0727, 4, [r('GMP', 70, 'Line 9 express subway to Sports Complex, about 45 minutes, then a 10 minute walk.'),
+    r('ICN', 100, 'AREX train to Gimpo Airport, then the line 9 express to Sports Complex and a 10 minute walk. The airport bus to Jamsil takes about 90.')], 'Seoul Olympic Stadium'),
+  kGOCHEOKSKY: { ...KR('Seoul', 37.4982, 126.8672, 4, [r('GMP', 30, 'A taxi takes about 25 minutes.'),
+    r('ICN', 100, 'AREX train to Seoul Station, then line 1 to Guil and a 5 minute walk.')], 'Gocheok Sky Dome'), indoor: true },
+  kMUNHAK: KR('Incheon', 37.4368, 126.6933, 4, [r('GMP', 55, 'AREX train one stop to Gyeyang, then Incheon line 1 to Munhak Sports Complex, beside the ballpark.'),
+    r('ICN', 75, 'AREX train to Gyeyang, then Incheon line 1 to Munhak Sports Complex, beside the ballpark.')], 'Incheon SSG Landers Field'),
+  kSUWON: KR('Suwon', 37.2998, 127.0097, 2, [r('GMP', 80, 'Airport bus to Suwon, then a short taxi ride. A taxi all the way takes about 45.'),
+    r('ICN', 95, 'Airport bus to Suwon, about 75 minutes, then a short taxi ride.')], 'Suwon KT Wiz Park'),
+  kDAEJEON: KR('Daejeon', 36.3162, 127.4314, 3, [r('CJJ', 50, 'A taxi takes about 45 minutes.'),
+    r('ICN', 195, 'AREX train to Seoul Station, a KTX train to Daejeon, about 60 minutes, then a 10 minute taxi.')], 'Hanwha Life Ballpark'),
+  kDAEGU: KR('Daegu', 35.8409, 128.6816, 3, [r('TAE', 25, 'A taxi takes about 20 minutes.'),
+    r('ICN', 230, 'AREX train to Seoul Station, a KTX train to Dongdaegu, about 1 hour 50 minutes, then a 20 minute taxi.')], 'Daegu Samsung Lions Park'),
+  kGWANGJU: KR('Gwangju', 35.1681, 126.8891, 3, [r('KWJ', 25, 'A taxi takes about 20 minutes.'),
+    r('ICN', 250, 'AREX train to Seoul Station, line 1 one stop to Yongsan, a KTX train to Gwangju-Songjeong, about 1 hour 50 minutes, then a 20 minute taxi.')], 'Gwangju-Kia Champions Field'),
+  kSAJIK: KR('Busan', 35.194, 129.0616, 4, [r('PUS', 50, 'Light rail to Daejeo, then subway line 3 to Sajik and a 10 minute walk.'),
+    r('ICN', 280, 'AREX train to Seoul Station, a KTX train to Busan, about 2 hours 40 minutes, then a 25 minute taxi.')], 'Sajik Baseball Stadium'),
+  kCHANGWON: KR('Changwon', 35.2224, 128.5818, 2, [r('PUS', 45, 'A taxi takes about 40 minutes. The airport bus takes about 80.'),
+    r('ICN', 280, 'AREX train to Seoul Station, a KTX train to Masan, about 3 hours, then a 10 minute taxi.')], 'Changwon NC Park')
 };
