@@ -1,4 +1,4 @@
-// Builds data/annual.json: airshows, yearly festivals and national park events, from the hand-made list below,
+// Builds data/annual.json: airshows, yearly festivals, national park events and peak fall color, from the hand-made list below,
 // with where each is held and the nearest airports with airline service. Places are found with Open-Meteo's
 // geocoder once and kept. Run by hand after editing the list: `node scripts/build-annual.mjs`.
 //
@@ -108,6 +108,31 @@ const LIST = [
   ['festival', 'Balloons', 'Albuquerque International Balloon Fiesta', '2027-10-02', '2027-10-10', 'Albuquerque', 'New Mexico', 'Balloon Fiesta Park', { at: 6 * 60, h: 4, m: true, note: 'Mass ascensions start at dawn; balloons fly only in calm weather.' }],
   ['festival', 'Parade', "Macy's Thanksgiving Day Parade", '2027-11-25', '2027-11-25', 'New York', 'New York', 'Central Park West to Herald Square', { at: 8 * 60 + 30, h: 3, m: true, go: NYC, lv: 3 }],
   ['festival', 'New Year', "Times Square New Year's Eve", '2027-12-31', '2027-12-31', 'New York', 'New York', 'Times Square', { at: 20 * 60, h: 5, m: true, go: `${NYC} Viewing areas fill by mid-afternoon.`, lv: 3 }],
+
+  // ── Peak fall color: typical peak windows from past years; the real peak shifts with the weather
+  ...[
+    ['Fall color in the North Woods', '2027-09-20', '2027-10-05', 'Lutsen', 'Minnesota', 'North Shore of Lake Superior'],
+    ['Fall color in the Adirondacks', '2027-09-20', '2027-10-05', 'Lake Placid', 'New York', 'Adirondack Mountains'],
+    ['Fall color at Maroon Bells', '2027-09-15', '2027-09-30', 'Aspen', 'Colorado', 'Maroon Bells'],
+    ['Fall color on the Enchanted Circle', '2027-09-25', '2027-10-10', 'Taos', 'New Mexico', 'Enchanted Circle Scenic Byway'],
+    ['Fall color in the Green Mountains', '2027-09-25', '2027-10-10', 'Stowe', 'Vermont', 'Green Mountains'],
+    ['Fall color in the White Mountains', '2027-09-25', '2027-10-12', 'Conway', 'New Hampshire', 'Kancamagus Highway'],
+    ['Fall color in the Upper Peninsula', '2027-09-25', '2027-10-10', 'Marquette', 'Michigan', 'Upper Peninsula'],
+    ['Fall color in the Berkshires', '2027-10-01', '2027-10-20', 'Lenox', 'Massachusetts', 'Berkshire Hills'],
+    ['Fall color at Acadia', '2027-10-05', '2027-10-20', 'Bar Harbor', 'Maine', 'Acadia National Park'],
+    ['Fall color in Door County', '2027-10-05', '2027-10-20', 'Sturgeon Bay', 'Wisconsin', 'Door Peninsula'],
+    ['Fall color in the Catskills', '2027-10-05', '2027-10-25', 'Hunter', 'New York', 'Catskill Mountains'],
+    ['Fall color in the Poconos', '2027-10-05', '2027-10-25', 'Jim Thorpe', 'Pennsylvania', 'Pocono Mountains'],
+    ['Fall color in the Columbia River Gorge', '2027-10-10', '2027-10-31', 'Hood River', 'Oregon', 'Columbia River Gorge'],
+    ['Fall color at New River Gorge', '2027-10-10', '2027-10-25', 'Fayetteville', 'West Virginia', 'New River Gorge National Park'],
+    ['Fall color on the Blue Ridge Parkway', '2027-10-10', '2027-10-31', 'Asheville', 'North Carolina', 'Blue Ridge Parkway'],
+    ['Fall color in Shenandoah', '2027-10-15', '2027-10-31', 'Luray', 'Virginia', 'Skyline Drive, Shenandoah National Park'],
+    ['Fall color in Hocking Hills', '2027-10-15', '2027-10-31', 'Logan', 'Ohio', 'Hocking Hills State Park'],
+    ['Fall color in Brown County', '2027-10-15', '2027-10-31', 'Nashville', 'Indiana', 'Brown County State Park'],
+    ['Fall color in the Smokies', '2027-10-15', '2027-11-05', 'Gatlinburg', 'Tennessee', 'Great Smoky Mountains National Park'],
+    ['Fall color in the Ozarks', '2027-10-20', '2027-11-05', 'Eureka Springs', 'Arkansas', 'Ozark Mountains']
+  ].map(([n, s, e, city, region, v]) => ['fall', 'Typical peak', n, s, e, city, region, v, { at: 10 * 60, h: 7,
+    note: 'This is the usual peak window; it can shift a week or more with the weather. Check the local foliage report before you fly.' }]),
 
   // ── National park events
   ['park', 'Night sky', 'Death Valley Dark Sky Festival', '2027-02-05', '2027-02-07', 'Furnace Creek', 'California', 'Death Valley National Park', { at: 17 * 60, h: 5 }],
