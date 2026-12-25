@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=37';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=38';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=37';
+} from './core.js?v=38';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,10 +13,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const TABS = {
   pro: [['mlb', 'MLB'], ['aaa', 'Triple-A'], ['nhl', 'NHL'], ['nba', 'NBA'], ['nfl', 'NFL'], ['mls', 'MLS'], ['wnba', 'WNBA'], ['nwsl', 'NWSL'],
     ['golf', 'Golf'], ['tennis', 'Tennis'], ['racing', 'Racing']],
+  world: [['epl', 'Premier League'], ['liga', 'La Liga'], ['seriea', 'Serie A'], ['bund', 'Bundesliga'], ['ucl', 'Champions League'], ['ligamx', 'Liga MX']],
   college: [['cfb', 'Football (FBS)'], ['fcs', 'Football (FCS)'], ['mbb', "Men's basketball"], ['wbb', "Women's basketball"], ['mhk', "Men's hockey"], ['cbase', 'Baseball']],
   events: [['launch', 'Rocket launches'], ['sky', 'Sky events'], ['airshow', 'Airshows'], ['festival', 'Festivals'], ['park', 'Park events'], ['fall', 'Fall color'], ['broadway', 'Broadway'], ['theater', 'Theater'], ['comedy', 'Comedy'], ['concert', 'Concerts']]
 };
-const ALL_SPORTS = [...TABS.pro, ...TABS.college, ...TABS.events].map(x => x[0]);
+const ALL_TABS = Object.values(TABS).flat();
+const ALL_SPORTS = ALL_TABS.map(x => x[0]);
+const WORLD = new Set(TABS.world.map(x => x[0]));
+const SOCCER = new Set(['mls', 'nwsl', 'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx']);
 const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
 const NO_PRICE = new Set(['launch', 'sky', 'airshow', 'festival', 'park', 'fall']);   // free to watch, or no price feed
 const noun = (n = 2) => prefs.tab === 'events' ? (n === 1 ? 'event' : 'events') : (n === 1 ? 'game' : 'games');
@@ -89,12 +93,14 @@ const tMain = f => prefs.units === 'C' ? toC(f) : Math.round(f);   // the main n
 const deg = f => prefs.units === 'both' ? `${Math.round(f)}°F / ${toC(f)}°C` : `${tMain(f)}°`;
 const bigTemp = f => prefs.units === 'both' ? `${Math.round(f)}°F<small>${toC(f)}°C</small>` : `${tMain(f)}°`;
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
-const LEAGUE_NAME = Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events].map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
-const SPORT_NAME = { ...Object.fromEntries([...TABS.pro, ...TABS.college, ...TABS.events]), launch: 'Rocket launch', sky: 'Sky event', airshow: 'Airshow', festival: 'Festival', park: 'Park event', fall: 'Fall color', concert: 'Concert' };
+const LEAGUE_NAME = Object.fromEntries(ALL_TABS.map(([k, n]) => [k, k === 'launch' ? 'rocket launches' : n]));
+const SPORT_NAME = { ...Object.fromEntries(ALL_TABS), launch: 'Rocket launch', sky: 'Sky event', airshow: 'Airshow', festival: 'Festival', park: 'Park event', fall: 'Fall color', concert: 'Concert' };
 const START_WORD = { mlb: 'first pitch', aaa: 'first pitch', nhl: 'puck drop', nba: 'tip-off', nfl: 'kickoff', mls: 'kickoff', wnba: 'tip-off', nwsl: 'kickoff',
+  epl: 'kickoff', liga: 'kickoff', seriea: 'kickoff', bund: 'kickoff', ucl: 'kickoff', ligamx: 'kickoff',
   golf: 'morning play', tennis: 'the day session', racing: 'the race', cfb: 'kickoff', fcs: 'kickoff', mbb: 'tip-off', wbb: 'tip-off', mhk: 'puck drop', cbase: 'first pitch',
   launch: 'liftoff', sky: 'peak viewing', airshow: 'the show', festival: 'the start', park: 'the start', fall: 'the drive', broadway: 'curtain', theater: 'curtain', comedy: 'the show', concert: 'the show' };
 const PLACE_WORD = { mlb: 'ballpark', aaa: 'ballpark', nhl: 'arena', nba: 'arena', nfl: 'stadium', mls: 'stadium', wnba: 'arena', nwsl: 'stadium',
+  epl: 'stadium', liga: 'stadium', seriea: 'stadium', bund: 'stadium', ucl: 'stadium', ligamx: 'stadium',
   golf: 'course', tennis: 'venue', racing: 'track', cfb: 'stadium', fcs: 'stadium', mbb: 'arena', wbb: 'arena', mhk: 'arena', cbase: 'ballpark',
   launch: 'viewing spots', sky: 'viewing spot', airshow: 'show site', festival: 'festival', park: 'park', fall: 'scenic area', broadway: 'theater', theater: 'theater', comedy: 'venue', concert: 'venue' };
 
@@ -125,6 +131,7 @@ const SOURCES = [
   { label: 'Golf', sports: ['golf'], load: (a, b) => loadTournaments('golf', a, b), next: e => nextEventDate('golf', e) },
   { label: 'Tennis', sports: ['tennis'], load: (a, b) => loadTournaments('tennis', a, b), next: e => nextEventDate('tennis', e) },
   { label: 'Racing', sports: ['racing'], load: (a, b) => loadTournaments('racing', a, b), next: e => nextEventDate('racing', e) },
+  ...TABS.world.map(([k, label]) => ({ label, sports: [k], load: (a, b) => loadEspn(k, a, b), next: e => nextEspnDate(k, e) })),
   { label: 'FBS football', sports: ['cfb'], load: (a, b) => loadEspn('cfb', a, b), next: e => nextEspnDate('cfb', e) },
   { label: 'FCS football', sports: ['fcs'], load: (a, b) => loadEspn('fcs', a, b), next: e => nextEspnDate('fcs', e) },
   { label: "Men's college basketball", sports: ['mbb'], load: (a, b) => loadEspn('mbb', a, b), next: e => nextEspnDate('mbb', e) },
@@ -283,7 +290,7 @@ function progressAt(g, ms) {
   if (sp === 'nhl' || sp === 'mhk') return f < 0.25 ? 'in the 1st period' : f < 0.36 ? 'at the first intermission' : f < 0.62 ? 'in the 2nd period' : f < 0.72 ? 'at the second intermission' : 'in the 3rd period';
   if (sp === 'mbb') return f < 0.47 ? 'in the 1st half' : f < 0.55 ? 'around halftime' : 'in the 2nd half';
   if (['nba', 'wnba', 'wbb', 'nfl', 'cfb', 'fcs'].includes(sp)) return f < 0.24 ? 'in the 1st quarter' : f < 0.47 ? 'in the 2nd quarter' : f < 0.55 ? 'around halftime' : f < 0.78 ? 'in the 3rd quarter' : 'in the 4th quarter';
-  if (sp === 'mls' || sp === 'nwsl') {
+  if (SOCCER.has(sp)) {
     if (mins > 47 && mins < 62) return 'around halftime';
     const m = mins <= 47 ? mins : 45 + (mins - 62);
     return `about the ${ordinal(Math.max(5, Math.min(90, Math.round(m / 5) * 5)))} minute`;
@@ -433,7 +440,8 @@ function planHTML(g) {
   const place = PLACE_WORD[g.sport] || 'venue';
   const li = [];
   if (g.allDay) li.push(`<li><span>Times aim for ${startWord(g)} at ${clock(g.start, g.tz)}.</span></li>`);
-  if (g.tbd) li.push(`<li class="no"><span>${g.timeLost ? `ESPN isn't giving the ${startWord(g)} time right now` : `The ${startWord(g)} time hasn't been announced`}, so these times assume ${clock(g.start, g.tz)}. Check the time before you book.</span></li>`);
+  if (g.loose) li.push(`<li class="no"><span>The league hasn't set the days for this round, so this match can still move by a day or two. These times assume ${clock(g.start, g.tz)} on the day shown. Check before you book.</span></li>`);
+  else if (g.tbd) li.push(`<li class="no"><span>${g.timeLost ? `ESPN isn't giving the ${startWord(g)} time right now` : `The ${startWord(g)} time hasn't been announced`}, so these times assume ${clock(g.start, g.tz)}. Check the time before you book.</span></li>`);
   const others = g.arrivals.filter(x => x.a !== arr.a);
   li.push(`<li class="yes"><span><b>Land by ${clock(arr.by, tzOf(arr.a))} at ${arr.a}</b>${others.map(o => ` · ${clock(o.by, tzOf(o.a))} at ${o.a}`).join('')}</span></li>`);
   let extra = '';
@@ -799,6 +807,7 @@ function cardHTML(g, rank, showDate) {
   else if (tr?.getHome?.label === 'risky' && ['day', 'red', 'early'].includes(tr.kind)) tags.push('<span class="tag alert">Tight getting home</span>');
   const tt = ticketTiming(g);
   if (tt?.level === 'few') tags.push('<span class="tag alert">Few tickets left</span>');
+  if (g.loose) tags.push('<span class="tag alert">Day may change</span>');
   const been = isVisited(g);
   if (been) tags.push('<span class="tag been">✓ Been here</span>');
   const dayWord = g.allDay ? (g.sport === 'golf' && g.days.length === 4 ? `Round ${g.dayIndex} of 4` : g.multiDay ? `Day ${g.dayIndex} of ${g.days.length}` : 'All day') : '';
@@ -849,7 +858,7 @@ function cardHTML(g, rank, showDate) {
       <div class="who">
         <div class="eyebrow">${when}${tags.join('')}</div>
         <div class="teams">${g.title ? `<span class="t title">${esc(g.title)}</span>` : `${teamHTML(g.away)}<span class="at">at</span>${teamHTML(g.home)}`}</div>
-        <div class="venue${g.sky ? ' sky-line' : ''}">${g.sky ? `Best view: <b>${esc(g.venue)}</b>, ${esc(g.city)}${g.sky.spots.length > 1 ? ` · ${g.sky.spots.length - 1} more spot${g.sky.spots.length > 2 ? 's' : ''}` : ''}` : `${esc(g.venue)}${g.city ? ', ' + esc(g.city) : ''}`}${g.multiDay ? `, ${shortDate(g.first)} to ${shortDate(g.last)}` : ''}${isSaved ? ', saved' : ''}</div>
+        <div class="venue${g.sky ? ' sky-line' : ''}">${g.sky ? `Best view: <b>${esc(g.venue)}</b>, ${esc(g.city)}${g.sky.spots.length > 1 ? ` · ${g.sky.spots.length - 1} more spot${g.sky.spots.length > 2 ? 's' : ''}` : ''}` : `${esc(g.venue)}${g.city ? ', ' + esc(WORLD.has(g.sport) ? g.city.replace(/, [^,]+$/, '') : g.city) : ''}`}${g.multiDay ? `, ${shortDate(g.first)} to ${shortDate(g.last)}` : ''}${isSaved ? ', saved' : ''}</div>
       </div>
       <div class="facts">${weatherFact(g)}${transitFact(g)}${tripFact(g)}</div>
       ${priceFact(g)}
@@ -1149,6 +1158,7 @@ function favChanged() { store(); if (prefs.tab === 'fav') { games = games.filter
 function openFavs() {
   const box = (s, name) => `<label class="check"><input type="checkbox" value="${s}"${prefs.favLeagues.includes(s) ? ' checked' : ''}><span>${esc(name)}</span></label>`;
   $('favPro').innerHTML = TABS.pro.map(([s, n]) => box(s, n)).join('');
+  $('favWorld').innerHTML = TABS.world.map(([s, n]) => box(s, n)).join('');
   $('favCollege').innerHTML = TABS.college.map(([s, n]) => box(s, n)).join('');
   $('favEvents').innerHTML = TABS.events.map(([s, n]) => box(s, n)).join('');
   $('favDlg').showModal();
@@ -1310,7 +1320,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=37')
+  airportLoad ||= fetch('data/airports.json?v=38')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

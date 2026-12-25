@@ -2,7 +2,10 @@
 // (each college team's conference, per sport) for every sport loaded from ESPN.
 // ESPN's schedule names a venue's city but not its coordinates, so each city is looked up once with
 // Open-Meteo's geocoder. Run by hand (`node scripts/build-venues.mjs`) or by the weekly GitHub Action.
+// With --abroad, only the leagues outside the US are refreshed and everything else is kept.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { ap, miles, airportsNear, airportsAbroad } from './airports-near.mjs';
+import { STADIUMS } from '../js/abroad.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
 const CORE = 'https://sports.core.api.espn.com/v2/sports';
@@ -26,13 +29,20 @@ const SPORTS = {
   mbb: ['basketball/mens-college-basketball', '&groups=50'], wbb: ['basketball/womens-college-basketball', '&groups=50'],
   mhk: ['hockey/mens-college-hockey', ''], cbase: ['baseball/college-baseball', '']
 };
+// Leagues outside the US, with the letter their stadiums have in js/abroad.js
+const ABROAD = {
+  epl: ['soccer/eng.1', 's'], liga: ['soccer/esp.1', 's'], seriea: ['soccer/ita.1', 's'], bund: ['soccer/ger.1', 's'],
+  ucl: ['soccer/uefa.champions', 's'], ligamx: ['soccer/mex.1', 's']
+};
+const onlyAbroad = process.argv.includes('--abroad');
 const COLLEGE = ['cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase'];
 
 const STATES = { AL:'Alabama', AK:'Alaska', AZ:'Arizona', AR:'Arkansas', CA:'California', CO:'Colorado', CT:'Connecticut', DE:'Delaware', DC:'District of Columbia', FL:'Florida', GA:'Georgia', HI:'Hawaii', ID:'Idaho', IL:'Illinois', IN:'Indiana', IA:'Iowa', KS:'Kansas', KY:'Kentucky', LA:'Louisiana', ME:'Maine', MD:'Maryland', MA:'Massachusetts', MI:'Michigan', MN:'Minnesota', MS:'Mississippi', MO:'Missouri', MT:'Montana', NE:'Nebraska', NV:'Nevada', NH:'New Hampshire', NJ:'New Jersey', NM:'New Mexico', NY:'New York', NC:'North Carolina', ND:'North Dakota', OH:'Ohio', OK:'Oklahoma', OR:'Oregon', PA:'Pennsylvania', RI:'Rhode Island', SC:'South Carolina', SD:'South Dakota', TN:'Tennessee', TX:'Texas', UT:'Utah', VT:'Vermont', VA:'Virginia', WA:'Washington', WV:'West Virginia', WI:'Wisconsin', WY:'Wyoming', PR:'Puerto Rico' };
 const PROVINCES = { ON:'Ontario', QC:'Quebec', PQ:'Quebec', BC:'British Columbia', AB:'Alberta', MB:'Manitoba', NS:'Nova Scotia', SK:'Saskatchewan' };
 // City fields that are not towns the geocoder knows: what to look up instead
 const CITY_FIX = { 'Toyota Stadium': ['Frisco', 'TX'], 'Niagara University': ['Lewiston', 'NY'], 'Riverdale|NY': ['Bronx', 'NY'],
-  'Evanston|': ['Evanston', 'IL'], 'Saint-Denis|': ['Saint-Denis', '', 'France'], 'Quebec City': ['Québec', 'QC'] };
+  'Evanston|': ['Evanston', 'IL'], 'Saint-Denis|': ['Saint-Denis', '', 'France'], 'Quebec City': ['Québec', 'QC'],
+  'Hamburg Norderstedt|': ['Hamburg', '', 'Germany'] };
 const CA_PROVINCE_CODES = new Set(['ON', 'QC', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'PE', 'YT', 'NT', 'NU']);
 // Busy airports with many flights: offered as a second option when the nearest airport is small
 const HUBS = new Set(('ATL BOS BWI CLT DCA DEN DFW DAL DTW EWR FLL HOU IAD IAH JFK LAS LAX LGA MCO MDW MIA MSP ORD PDX PHL PHX SAN SEA SFO SLC STL BNA AUS OAK SMF '
@@ -62,6 +72,7 @@ const CONF_SAME = {"Big 10": "Big Ten", "East Coast": "ECAC", "Metro": "MAAC", "
 
 // 1) Collect venues from every sport's schedule, month by month
 const venues = new Map();
+const soccerHomes = {};       // "mls:183": the same for US soccer teams, for matches ESPN lists without a stadium
 const homeGames = {};          // "nba:BOS": { venue id: home games there }
 // College baseball numbers its teams differently from other sports, so schools are matched by name
 const plainName = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
@@ -80,7 +91,13 @@ function take(data, sport) {
       const team = `${sport}:${home.team.abbreviation}`;
       (homeGames[team] ||= {})[v.id] = (homeGames[team][v.id] || 0) + 1;
     }
-    venues.set(String(v.id), { name: v.fullName || '', city: v.address.city, state: v.address.state || '', country: v.address.country || '', hint: '' });
+    // ESPN numbers soccer stadiums separately from other venues
+    const id = ABROAD[sport] ? ABROAD[sport][1] + v.id : sport === 'mls' || sport === 'nwsl' ? `s${v.id}` : String(v.id);
+    if ((sport === 'mls' || sport === 'nwsl') && !c.neutralSite && home) {
+      const at = (soccerHomes[`${sport}:${home.team.id}`] ||= {});
+      at[id] = (at[id] || 0) + 1;
+    }
+    venues.set(id, { name: v.fullName || '', city: v.address.city, state: v.address.state || '', country: v.address.country || '', hint: '' });
   }
 }
 const months = [];
@@ -88,7 +105,8 @@ for (let k = -10; k <= 8; k++) {
   const d = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + k, 1));
   months.push([d.getUTCFullYear(), d.getUTCMonth() + 1]);
 }
-for (const [sport, [path, extra]] of Object.entries(SPORTS)) {
+const leagues = [...(onlyAbroad ? [] : Object.entries(SPORTS)), ...Object.entries(ABROAD).map(([k, [path]]) => [k, [path, '']])];
+for (const [sport, [path, extra]] of leagues) {
   const before = venues.size;
   for (const [y, m] of months) {
     const ym = `${y}${String(m).padStart(2, '0')}`;
@@ -111,7 +129,7 @@ for (const [team, byVenue] of Object.entries(homeGames)) {
 // from ESPN's lists of conferences and their members. Seasons are named by the year they end in for some sports.
 const conferences = {};
 const lastId = ref => String(ref).split('?')[0].split('/').pop();
-for (const sport of COLLEGE) {
+for (const sport of onlyAbroad ? [] : COLLEGE) {
   const [type, league] = SPORTS[sport][0].split('/');
   const map = {};
   for (const season of [new Date().getUTCFullYear() + 1, new Date().getUTCFullYear()]) {
@@ -166,12 +184,6 @@ async function locate(v0) {
 }
 
 // 4) Nearest airports
-const ap = JSON.parse(readFileSync(here('../data/airports.json'), 'utf8'));
-const rad = x => x * Math.PI / 180;
-const miles = (aLat, aLon, bLat, bLon) => {
-  const h = Math.sin(rad(bLat - aLat) / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(rad(bLon - aLon) / 2) ** 2;
-  return 2 * 3958.8 * Math.asin(Math.sqrt(h));
-};
 function nearby(lat, lon, v) {
   // the state can be a code, a name, or the end of the city field ("Denver, Colorado")
   const region = v.state || (v.city || '').split(', ').slice(1).pop() || '';
@@ -187,23 +199,46 @@ function nearby(lat, lon, v) {
 }
 
 // venue id: [lat, lon, time zone, [[airport, miles]...], "city|state", name, home team hint]
-const out = { updated: new Date().toISOString(), airports: {}, venues: {}, schools: {} };
+const out = { updated: new Date().toISOString(), airports: {}, venues: {}, schools: {}, homes: {} };
 let missed = 0;
+if (onlyAbroad) Object.assign(out, { airports: old.airports, schools: old.schools, homes: old.homes || {}, venues: { ...old.venues } });
 for (const [id, v] of venues) {
-  const prev = old.venues?.[id];
-  const where = `${v.city}|${v.state}`;
-  const loc = prev && prev[4] === where ? { lat: prev[0], lon: prev[1], tz: prev[2] } : await locate(v);
+  if (STADIUMS[id]) continue;       // position and airports are written down in js/abroad.js
+  const abroad = !!v.country && !/^(usa|united states|canada)$/i.test(v.country) && /^[a-z]/.test(id);
+  const where = `${v.city}|${v.state || (abroad ? v.country : '')}`;
+  // US soccer stadiums used to be saved without the s
+  const prev = [old.venues?.[id], old.venues?.[id.slice(1)]].find(x => x?.[4] === where);
+  const loc = prev ? { lat: prev[0], lon: prev[1], tz: prev[2] } : await locate(v);
   if (!loc) { missed++; console.warn('Could not locate', v.name, v.city, v.state, v.country); continue; }
-  const picks = nearby(loc.lat, loc.lon, v);
+  const picks = abroad ? airportsAbroad(airportsNear(loc.lat, loc.lon)) : nearby(loc.lat, loc.lon, v);
+  if (abroad) console.log(`No directions yet: ${id} ${v.name}, ${v.city}, ${v.country}`);
   if (!picks.length) { missed++; console.warn('No airport near', v.name, v.city); continue; }
   for (const { a } of picks) out.airports[a[0]] = [a[1], a[4], a[5], ap.zones[a[6]]];
   out.venues[id] = [loc.lat, loc.lon, loc.tz, picks.map(p => [p.a[0], Math.round(p.mi)]), where, v.name, v.hint];
+}
+// Every airport named in the directions for stadiums abroad
+const airportRow = Object.fromEntries(ap.list.map(a => [a[0], a]));
+for (const s of Object.values(STADIUMS)) for (const { a } of s.routes) {
+  const row = airportRow[a];
+  if (row) out.airports[a] = [row[1], row[4], row[5], ap.zones[row[6]]];
+  else console.warn('Unknown airport in js/abroad.js:', a);
+}
+// An MLS or NWSL game in an NFL stadium uses that stadium's directions; the ids differ, so match by name
+const nflHome = Object.values(out.venues).filter(v => /^nfl:/.test(v[6]));
+for (const [id, v] of Object.entries(out.venues)) {
+  if (!/^s\d/.test(id) || v[6]) continue;
+  const same = nflHome.find(x => x[5] === v[5] && miles(x[0], x[1], v[0], v[1]) < 30);
+  if (same) v[6] = same[6];
 }
 // each school's campus: the venue where it plays the most home games (tournament games elsewhere don't count)
 for (const [team, byVenue] of Object.entries(schoolGames)) {
   const venue = Object.entries(byVenue).filter(([id]) => out.venues[id]).sort((a, b) => b[1] - a[1])[0]?.[0];
   if (venue) out.schools[team] = venue;
 }
+for (const [team, byVenue] of Object.entries(soccerHomes)) {
+  const venue = Object.entries(byVenue).filter(([id]) => out.venues[id]).sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (venue) out.homes[team] = venue;
+}
 writeFileSync(outPath, JSON.stringify(out));
-writeFileSync(here('../data/conferences.json'), JSON.stringify({ updated: out.updated, conferences }));
+if (!onlyAbroad) writeFileSync(here('../data/conferences.json'), JSON.stringify({ updated: out.updated, conferences }));
 console.log(`Wrote ${Object.keys(out.venues).length} venues, ${Object.keys(out.schools).length} school campuses, ${Object.keys(out.airports).length} airports; ${missed} not placed`);

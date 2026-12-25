@@ -33,7 +33,6 @@ if (!AIRPORTS[prefs.home] && Array.isArray(settings.homeInfo)) AIRPORTS[prefs.ho
 prefs.also = (Array.isArray(settings.also) ? settings.also : []).filter(a => a?.code && (AIRPORTS[a.code] || (Array.isArray(a.info) && (AIRPORTS[a.code] = a.info)))).slice(0, 2);
 const site = settings.site || '';
 const sgKey = process.env.SEATGEEK_CLIENT_ID || '';
-const ESPN_SPORTS = ['nba', 'nfl', 'mls', 'wnba', 'nwsl', 'cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase'];
 const SHOWS = ['broadway', 'theater', 'comedy', 'concert'];
 
 async function loadAll(sports, start, end) {
@@ -41,7 +40,7 @@ async function loadAll(sports, start, end) {
   if (sports.some(s => s === 'mlb' || s === 'aaa')) jobs.push(C.loadBaseball(start, end, sports));
   if (sports.includes('nhl')) jobs.push(C.loadHockey(start, end));
   for (const s of sports) {
-    if (ESPN_SPORTS.includes(s)) jobs.push(C.loadEspn(s, start, end));
+    if (C.ESPN_SPORTS.includes(s)) jobs.push(C.loadEspn(s, start, end));
     if (['golf', 'tennis', 'racing'].includes(s)) jobs.push(C.loadTournaments(s, start, end));
     if (s === 'launch') jobs.push(C.loadLaunches(start, end));
     if (SHOWS.includes(s) && sgKey) jobs.push(C.loadShows(s, start, end, sgKey));

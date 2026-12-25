@@ -1,0 +1,39 @@
+{
+"about": "Matches ESPN hasn't listed yet: [start (UTC), home, away, stadium in js/abroad.js, round]. ESPN's own listing replaces these once it has that day.",
+"checked": "2026-12-25",
+"six": [
+["2027-02-05T20:10Z","Ireland","England","r16102",""],
+["2027-02-06T14:10Z","Scotland","Italy","r16162",""],
+["2027-02-06T16:40Z","France","Wales","r16701",""],
+["2027-02-13T14:10Z","Italy","Ireland","r16225",""],
+["2027-02-13T16:40Z","Scotland","Wales","r16162",""],
+["2027-02-14T15:10Z","England","France","r16145",""],
+["2027-02-20T14:10Z","Wales","Ireland","r16727",""],
+["2027-02-20T16:40Z","England","Italy","r16145",""],
+["2027-02-21T15:10Z","France","Scotland","r16701",""],
+["2027-03-05T20:10Z","Scotland","Ireland","r16162",""],
+["2027-03-06T14:10Z","Italy","France","r16225",""],
+["2027-03-06T16:40Z","Wales","England","r16727",""],
+["2027-03-13T14:10Z","Italy","Wales","r16225",""],
+["2027-03-13T16:40Z","England","Scotland","r16145",""],
+["2027-03-13T20:10Z","Ireland","France","r16102",""]
+],
+"rwc": [
+["2027-10-23T03:15Z","","","r16575","Round of 16"],
+["2027-10-23T05:45Z","","","r16317","Round of 16"],
+["2027-10-23T08:15Z","","","r16743","Round of 16"],
+["2027-10-23T10:45Z","","","r289673","Round of 16"],
+["2027-10-24T03:15Z","","","r16575","Round of 16"],
+["2027-10-24T05:45Z","","","r16743","Round of 16"],
+["2027-10-24T08:15Z","","","r16317","Round of 16"],
+["2027-10-24T10:45Z","","","r289673","Round of 16"],
+["2027-10-30T05:45Z","","","r16728","Quarterfinal"],
+["2027-10-30T08:45Z","","","r16317","Quarterfinal"],
+["2027-10-31T06:00Z","","","r16317","Quarterfinal"],
+["2027-10-31T09:00Z","","","r16728","Quarterfinal"],
+["2027-11-05T09:00Z","","","r16728","Semifinal"],
+["2027-11-06T09:00Z","","","r16728","Semifinal"],
+["2027-11-12T08:45Z","","","r16728","Bronze final"],
+["2027-11-13T09:00Z","","","r16728","Final"]
+]
+}

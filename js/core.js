@@ -1,5 +1,6 @@
 // Loading games, weather, ticket prices, and working out scores and trips. No DOM in this file.
-import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=37';
+import { STADIUMS } from './abroad.js?v=38';
+import { AIRPORTS, MLB_VENUES, AAA_VENUES, NHL_ARENAS, NBA_VENUES, NFL_VENUES, VENUE_NOTES } from './data.js?v=38';
 
 // ───────── Dates and time zones ─────────
 export const pad = n => String(n).padStart(2, '0');
@@ -176,13 +177,18 @@ const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
 const ESPN_PATH = {
   nba: 'basketball/nba', nfl: 'football/nfl', wnba: 'basketball/wnba', mls: 'soccer/usa.1', nwsl: 'soccer/usa.nwsl',
   cfb: 'football/college-football', fcs: 'football/college-football', mbb: 'basketball/mens-college-basketball',
-  wbb: 'basketball/womens-college-basketball', mhk: 'hockey/mens-college-hockey', cbase: 'baseball/college-baseball'
+  wbb: 'basketball/womens-college-basketball', mhk: 'hockey/mens-college-hockey', cbase: 'baseball/college-baseball',
+  epl: 'soccer/eng.1', liga: 'soccer/esp.1', seriea: 'soccer/ita.1', bund: 'soccer/ger.1', ucl: 'soccer/uefa.champions', ligamx: 'soccer/mex.1'
 };
+// Leagues outside the US, with the letter their stadiums have in abroad.js
+const ABROAD_KEY = { epl: 's', liga: 's', seriea: 's', bund: 's', ucl: 's', ligamx: 's' };
 // groups=80 is the top football division (FBS), 81 the second (FCS), 50 Division I basketball
 const ESPN_EXTRA = { cfb: '&groups=80&limit=300', fcs: '&groups=81&limit=300', mbb: '&groups=50&limit=500', wbb: '&groups=50&limit=500', mhk: '&limit=200', cbase: '&limit=500' };
-const GAME_HOURS = { nba: 2.5, nfl: 3.25, wnba: 2.25, mls: 2, nwsl: 2, cfb: 3.5, fcs: 3.25, mbb: 2.25, wbb: 2.25, mhk: 2.6, cbase: 3.25 };
+const GAME_HOURS = { nba: 2.5, nfl: 3.25, wnba: 2.25, mls: 2, nwsl: 2, cfb: 3.5, fcs: 3.25, mbb: 2.25, wbb: 2.25, mhk: 2.6, cbase: 3.25,
+  epl: 2, liga: 2, seriea: 2, bund: 2, ucl: 2, ligamx: 2 };
 // When the start time is unknown, plan around an early start: arriving early beats missing kickoff
-const ASSUMED_START = { nba: 19 * 60, nfl: 12 * 60, wnba: 18 * 60, mls: 18 * 60, nwsl: 18 * 60, cfb: 12 * 60, fcs: 12 * 60, mbb: 17 * 60, wbb: 17 * 60, mhk: 18 * 60, cbase: 13 * 60 };
+const ASSUMED_START = { nba: 19 * 60, nfl: 12 * 60, wnba: 18 * 60, mls: 18 * 60, nwsl: 18 * 60, cfb: 12 * 60, fcs: 12 * 60, mbb: 17 * 60, wbb: 17 * 60, mhk: 18 * 60, cbase: 13 * 60,
+  epl: 12.5 * 60, liga: 14 * 60, seriea: 12.5 * 60, bund: 15.5 * 60, ucl: 18.75 * 60, ligamx: 17 * 60 };
 const INDOOR = new Set(['nba', 'wnba', 'mbb', 'wbb', 'mhk']);
 export const COLLEGE = new Set(['cfb', 'fcs', 'mbb', 'wbb', 'mhk', 'cbase']);
 
@@ -199,6 +205,19 @@ function espnStart(e, asked) {
   return ok ? { at, lost: false } : { at: zonedTime(asked, 12 * 60, ET), lost: true };
 }
 export const ESPN_SPORTS = Object.keys(ESPN_PATH);
+// "apertura---quarterfinals" or "round-of-16": the round, when it's a knockout one
+function roundName(slug) {
+  const m = (slug || '').match(/(round-of-\d+|knockout-round-playoffs?|quarterfinals?|semifinals?|finals?|third-place[a-z-]*|play-in[a-z-]*)$/);
+  return m ? (s => s[0].toUpperCase() + s.slice(1))(m[1].replace(/-/g, ' ')) : '';
+}
+// European leagues list a round on one placeholder day until TV picks the days. ESPN marks the time as unknown for most;
+// for the Premier League every match of the round simply has the same start. The last round really is played all at once.
+const SET_LATER = new Set(['liga', 'seriea', 'bund']);
+function daysNotSet(sport, page) {
+  if (sport !== 'epl') return false;
+  const at = (page.events || []).map(e => e.date), most = Math.max(0, ...at.map(x => at.filter(y => y === x).length));
+  return most >= 8 && at[0].slice(5, 10) < '05-23';
+}
 
 // ESPN's "Tickets as low as $13" line, with the Vivid Seats link it points to
 function espnPrice(tk) {
@@ -239,7 +258,8 @@ async function geocode(place) {
   const us = !!state && (!place.country || place.country === 'USA');
   const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place.city)}&count=10&language=en${us ? '&countryCode=US' : ''}`, 10000);
   const hits = d.results || [];
-  const hit = (us && hits.find(h => h.admin1 === state)) || (!us && hits[0]) || null;
+  const country = /^(England|Scotland|Wales|Northern Ireland)$/.test(place.country) ? 'United Kingdom' : place.country;
+  const hit = (us && hits.find(h => h.admin1 === state)) || (!us && (hits.find(h => h.country === country) || hits[0])) || null;
   return hit ? { lat: hit.latitude, lon: hit.longitude, tz: hit.timezone } : null;
 }
 async function locateUnknown(list) {
@@ -255,7 +275,7 @@ async function locateUnknown(list) {
     if (!loc) continue;
     g.lat = loc.lat; g.lon = loc.lon; g.tz = loc.tz || g.tz;
     if (!g.info) {
-      airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+      airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
       const near = airportRows.map(a => [a, miles(loc.lat, loc.lon, a[2], a[3])]).sort((x, y) => x[1] - y[1]).slice(0, 2);
       for (const [a] of near) AIRPORTS[a[0]] ||= [a[1], a[2], a[3], a[4]];
       g.info = driveInfo(near.map(([a, mi]) => [a[0], Math.round(mi)]), g.city);
@@ -273,6 +293,7 @@ export async function loadEspn(sport, start, end) {
     getJSON(`${ESPN}/${ESPN_PATH[sport]}/scoreboard?dates=${d.replaceAll('-', '')}${ESPN_EXTRA[sport] || ''}`, 15000)));
   const notesFor = sport === 'nba' ? NBA_VENUES : sport === 'nfl' ? NFL_VENUES : {};
   const out = [], seen = new Set();
+  const letter = ABROAD_KEY[sport], usSoccer = sport === 'mls' || sport === 'nwsl';
   for (const [pi, page] of pages.entries()) for (const e of page.events || []) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
@@ -280,7 +301,12 @@ export async function loadEspn(sport, start, end) {
     const home = c?.competitors?.find(t => t.homeAway === 'home'), away = c?.competitors?.find(t => t.homeAway === 'away');
     if (!home || !away) continue;
     let v = c.venue || {}, addr = v.address || {};
-    let known = db.venues?.[String(v.id)];
+    // ESPN numbers soccer stadiums separately, so they are saved with an s in front
+    let known = letter || usSoccer ? db.venues?.[(letter || 's') + v.id] : db.venues?.[String(v.id)];
+    const abroad = letter && STADIUMS[letter + v.id];
+    // MLS seasons are published before ESPN lists the stadiums: use the team's usual one until then
+    const usual = !v.id && usSoccer ? db.homes?.[`${sport}:${home.team.id}`] : null;
+    if (usual) { known = db.venues[usual]; v = { id: usual.slice(1), fullName: known[5] }; addr = { city: known[4].split('|')[0] }; }
     let campus = false;
     const campusId = db.schools?.[plain(home.team.location || home.team.displayName)];
     if (!v.id && college && campusId) {
@@ -295,9 +321,11 @@ export async function loadEspn(sport, start, end) {
       : hint ? (hint[0] === 'nba' ? NBA_VENUES : NFL_VENUES)[hint[1]] : null;
     const shared = notes?.share ? NHL_ARENAS[notes.share] : null;
     // ESPN sometimes puts the stadium's name in the city field
-    const city = shared?.city || (addr.city && addr.city !== v.fullName ? addr.city : '');
+    const city = shared?.city || abroad?.city || (addr.city && addr.city !== v.fullName ? [addr.city, letter && addr.country].filter(Boolean).join(', ') : '');
     let info = null;
     if (shared) info = shared;
+    else if (abroad) info = { city, level: abroad.level, routes: abroad.routes };
+    else if (letter) info = known ? driveInfo(known[3], city) : null;
     else if (notes) info = { city, level: notes.level, routes: notes.routes };
     else if (VENUE_NOTES[v.id]?.share) info = NHL_ARENAS[VENUE_NOTES[v.id].share];
     else if (VENUE_NOTES[v.id]) info = { city, ...VENUE_NOTES[v.id] };
@@ -316,20 +344,22 @@ export async function loadEspn(sport, start, end) {
     const st = e.status?.type || {};
     const headline = (c.notes?.[0]?.headline || '').replace(/\s+presented by.*$/i, '').trim();
     const post = e.season?.type === 3;
+    const loose = !st.completed && (letter && SET_LATER.has(sport) && c.timeValid === false || daysNotSet(sport, page));
     const tk = c.tickets?.[0];
     out.push({
-      id: `e${e.id}`, sport, ...(when => ({ rawStart: when.at, timeLost: when.lost, tbd: c.timeValid === false || when.lost }))(espnStart(e, days[pi])),
+      id: `e${e.id}`, sport, ...(when => ({ rawStart: when.at, timeLost: when.lost, tbd: c.timeValid === false || when.lost || loose, loose }))(espnStart(e, days[pi])),
       status: st.name === 'STATUS_SCHEDULED' ? '' : (st.description || ''),
-      label: headline.length && headline.length <= 34 ? headline : post ? (sport === 'cfb' ? 'Bowl game' : college ? 'Postseason' : 'Playoffs') : (c.neutralSite ? 'Neutral site' : ''),
+      label: headline.length && headline.length <= 34 ? headline : post ? (sport === 'cfb' ? 'Bowl game' : college ? 'Postseason' : 'Playoffs') : (letter ? roundName(e.season?.slug) : '') || (c.neutralSite ? 'Neutral site' : ''),
       college, confs: [confA, confH].filter(Boolean), confGame: confA && confA === confH && confA !== 'Independent' ? confA : '',
       away: A, home: H,
-      venue: campus ? `${home.team.location || H.short} campus` : (shared?.name || v.fullName || 'Venue to be announced').replace(/\s*\([^)]*\)$/, ''),
-      venueKey: campus ? `s${home.team.id}` : `e${v.id || e.id}`, city,
-      tz: shared?.tz || known?.[2] || 'America/New_York',
-      lat: shared ? shared.lat : known?.[0], lon: shared ? shared.lon : known?.[1],
+      venue: campus ? `${home.team.location || H.short} campus` : (shared?.name || abroad?.name || v.fullName || 'Venue to be announced').replace(/\s*\([^)]*\)$/, ''),
+      venueKey: campus ? `s${home.team.id}` : `e${letter || (usSoccer && db.venues?.[v.id] ? 's' : '')}${v.id || e.id}`, city,
+      tz: (shared || abroad)?.tz || known?.[2] || 'America/New_York',
+      lat: (shared || abroad || { lat: known?.[0] }).lat, lon: (shared || abroad || { lon: known?.[1] }).lon,
       place: { city: addr.city || '', state: addr.state || '', country: addr.country || '' },
       info, indoor: INDOOR.has(sport) || v.indoor === true, roof: '', hours: GAME_HOURS[sport],
       note: [A.record && H.record ? `Records: ${A.short} ${A.record}, ${H.short} ${H.record}.` : '',
+        usual ? `ESPN hasn't listed the stadium yet, so this is ${H.short}'s usual home.` : '',
         campus ? "ESPN doesn't say which field this game is on, so the location shown is the home school's campus." : ''].filter(Boolean).join(' '),
       affiliate: '', teamLink: null,
       ...espnPrice(tk)
@@ -383,7 +413,7 @@ export async function attachEspnPrices(list, start, end) {
 let eventDb = null;
 async function eventTable() {
   if (!eventDb) {
-    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=37').catch(() => ({ events: [] }))]);
+    const [a, b] = await Promise.all([getJSON('data/events.json'), getJSON('data/annual.json?v=38').catch(() => ({ events: [] }))]);
     eventDb = { ...a, events: [...a.events, ...b.events].sort((x, y) => x.s.localeCompare(y.s)) };
     for (const d of [a, b]) for (const [code, x] of Object.entries(d.airports || {})) AIRPORTS[code] ||= x;
   }
@@ -478,7 +508,7 @@ export const launchUpdated = () => launchDb?.updated || null;
 let skyDb = null;
 async function skyTable() {
   if (!skyDb) {
-    skyDb = await getJSON('data/sky.json?v=37');
+    skyDb = await getJSON('data/sky.json?v=38');
     for (const [code, a] of Object.entries(skyDb.airports || {})) AIRPORTS[code] ||= a;
   }
   return skyDb;
@@ -601,7 +631,7 @@ export async function loadShows(kind, start, end, key) {
     return events;
   })().catch(e => { showCache.delete(ck); throw e; }));
   const events = await showCache.get(ck);
-  airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const out = [];
   for (const e of events) {
     const v = e.venue || {}, loc = v.location;
@@ -645,6 +675,17 @@ export async function nextEspnDate(sport, after) {
   if (!L) return null;
   if (L.calendarType === 'day') {
     return (L.calendar || []).map(x => String(x).slice(0, 10)).find(x => x > after) || null;
+  }
+  if (ABROAD_KEY[sport]) {
+    // cups list their rounds instead of days, so look a month at a time
+    const [y, m] = after.split('-').map(Number);
+    for (let k = 0; k < 4; k++) {
+      const at = new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 7);
+      const page = await getJSON(`${ESPN}/${ESPN_PATH[sport]}/scoreboard?dates=${at.replace('-', '')}&limit=300`, 15000);
+      const day = (page.events || []).map(e => dateInZone(new Date(e.date).getTime(), ET)).filter(x => x > after).sort()[0];
+      if (day) return day;
+    }
+    return null;
   }
   for (const section of L.calendar || []) {
     if (/off ?season/i.test(section.label || '')) continue;
@@ -906,10 +947,10 @@ export async function attachFlights(list, prefs) {
   if (!prefs.home) return null;
   const codes = new Set(homesOf(prefs));
   for (const g of list) for (const r of g.info?.routes || []) codes.add(r.a);
-  zonesLoaded ||= getJSON('data/airports.json?v=37').then(d => { for (const a of d.list) { zones[a[0]] = d.zones[a[6]]; places.set(a[0], [a[4], a[5]]); } }).catch(() => {});
+  zonesLoaded ||= getJSON('data/airports.json?v=38').then(d => { for (const a of d.list) { zones[a[0]] = d.zones[a[6]]; places.set(a[0], [a[4], a[5]]); } }).catch(() => {});
   if (!listed) listed = await getJSON('data/flights/index.json', 15000, 1).then(d => new Set(d.airports)).catch(() => null);
   // the routes abroad are a bigger download, so only when something on the list is outside the US
-  if (listed && [...codes].some(c => !listed.has(c))) intlLoaded ||= getJSON('data/flights/intl.json?v=37', 15000, 1).then(d => {
+  if (listed && [...codes].some(c => !listed.has(c))) intlLoaded ||= getJSON('data/flights/intl.json?v=38', 15000, 1).then(d => {
     intl = { m: d.m, from: new Map(), to: new Map() };
     Object.assign(AIRLINE_NAME, d.names);
     for (const [o, dst, op, flights, full, seats, mins, since, sold] of d.s) {
@@ -917,7 +958,7 @@ export async function attachFlights(list, prefs) {
       if (!intl.from.has(o)) intl.from.set(o, []); intl.from.get(o).push(row);
       if (!intl.to.has(dst)) intl.to.set(dst, []); intl.to.get(dst).push(row);
     }
-    return getJSON('data/flights/onward.json?v=37', 15000, 1).then(x => { onward = x.to; }).catch(() => {});
+    return getJSON('data/flights/onward.json?v=38', 15000, 1).then(x => { onward = x.to; }).catch(() => {});
   }).catch(() => { intlLoaded = null; });
   await Promise.all([zonesLoaded, intlLoaded, ...[...codes].map(fileFor)]);
   return ready(prefs.home)?.m || null;
@@ -1115,7 +1156,8 @@ function searchNow(F, T, from, to, day, notBefore, deadline, ok, stops) {
 // The first eight by departure, keeping a few nonstops even when one-stops leave earlier
 const top8 = list => [...new Set([...list.filter(i => i.legs.length === 1).slice(0, 3), ...list])].slice(0, 8).sort((a, b) => a.dep - b.dep);
 // Sports where leaving before the end still makes the trip worth it. Not shows or concerts: there the end is the point.
-const LEAVE_EARLY = new Set(['mlb', 'aaa', 'cbase', 'nhl', 'mhk', 'nba', 'wnba', 'mbb', 'wbb', 'nfl', 'cfb', 'fcs', 'mls', 'nwsl', 'golf', 'tennis', 'racing']);
+const LEAVE_EARLY = new Set(['mlb', 'aaa', 'cbase', 'nhl', 'mhk', 'nba', 'wnba', 'mbb', 'wbb', 'nfl', 'cfb', 'fcs', 'mls', 'nwsl', 'golf', 'tennis', 'racing',
+  'epl', 'liga', 'seriea', 'bund', 'ucl', 'ligamx']);
 // The latest you can leave your seat for a flight: out of the venue, the ride to the airport, and security
 export const leaveBy = (dep, mins) => dep - (EXIT + mins + CHECKIN) * 60000;
 const lfOf = l => loadFactor(l.from, l.to, l.op || l.air, +dateInZone(l.dep, tzOf(l.from) || 'UTC').slice(5, 7));
@@ -1508,7 +1550,7 @@ export async function attachAirportWeather(list) {
     need.get(s.code).add(d);
   }
   if (!need.size) return false;
-  airportRows ||= await getJSON('data/airports.json?v=37').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
+  airportRows ||= await getJSON('data/airports.json?v=38').then(d => d.list.map(a => [a[0], a[1], a[4], a[5], d.zones[a[6]]])).catch(() => []);
   const where = new Map(airportRows.map(a => [a[0], [a[2], a[3]]]));
   const spots = [...need.keys()].map(c => ({ code: c, ll: where.get(c) || (AIRPORTS[c] && [AIRPORTS[c][1], AIRPORTS[c][2]]) }))
     .filter(x => x.ll).map(x => ({ code: x.code, lat: x.ll[0], lon: x.ll[1] }));

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build data/flights/onward.json: which airlines fly between airports abroad, for the last leg of a trip.
 
-The DOT's records stop at the first airport outside the US. For every airport near an event abroad that has few flights
+The DOT's records stop at the first airport outside the US. For every airport near an event or a stadium abroad that has few flights
 from the US, this reads the "Airlines and destinations" table on its English Wikipedia page (CC BY-SA 4.0, credited in
 the site's footer) and keeps the airlines flying from each airport that does have flights from the US.
 
@@ -20,7 +20,10 @@ spec.loader.exec_module(flights)
 PLENTY = 3000        # flights a year from the US that make connecting abroad unnecessary
 HUB = 150            # flights a year from the US for an airport to count as a place to connect
 # pages that go by another name than the airport list has
-TITLES = {'ACA': 'Acapulco International Airport', 'GIG': 'Rio de Janeiro/Galeão International Airport', 'HAM': 'Hamburg Airport', 'LNZ': 'Linz Airport',
+TITLES = {'AGU': 'Aguascalientes International Airport', 'BSL': 'EuroAirport Basel Mulhouse Freiburg', 'LIL': 'Lille Airport', 'LIN': 'Linate Airport', 'MZT': 'Mazatlán International Airport',
+          'SDR': 'Santander Airport', 'REC': 'Recife/Guararapes International Airport', 'SSA': 'Salvador Bahia Airport', 'TSV': 'Townsville Airport', 'NTL': 'Newcastle Airport (New South Wales)', 'TIJ': 'Tijuana International Airport', 'TRC': 'Torreón International Airport', 'TRS': 'Trieste Airport', 'VRN': 'Verona Villafranca Airport',
+          'NCL': 'Newcastle International Airport', 'DGO': 'Durango International Airport', 'HMO': 'Hermosillo International Airport', 'MHH': 'Leonard M. Thompson International Airport', 'AXA': 'Clayton J. Lloyd International Airport',
+          'ACA': 'Acapulco International Airport', 'GIG': 'Rio de Janeiro/Galeão International Airport', 'HAM': 'Hamburg Airport', 'LNZ': 'Linz Airport',
           'OSR': 'Leoš Janáček Airport Ostrava', 'ZIH': 'Ixtapa-Zihuatanejo International Airport', 'MEL': 'Melbourne Airport',
           'MEX': 'Mexico City International Airport', 'MTY': 'Monterrey International Airport', 'PVR': 'Puerto Vallarta International Airport', 'BJX': 'Del Bajío International Airport',
           'TQO': 'Tulum International Airport', 'YUL': 'Montréal–Trudeau International Airport', 'YTZ': 'Billy Bishop Toronto City Airport', 'YWG': 'Winnipeg James Armstrong Richardson International Airport',
@@ -124,7 +127,12 @@ def main():
     for r in load('flights', 'intl.json')['s']:
         if r[0] in us:
             from_us[r[1]] += sum(r[3])
-    want = sorted({c for e in load('events.json')['events'] for c, _ in e.get('ap') or [] if c not in us and from_us[c] < PLENTY and e['e'][:10] >= str(datetime.date.today())})
+    near = {c for e in load('events.json')['events'] for c, _ in e.get('ap') or [] if e['e'][:10] >= str(datetime.date.today())}
+    # the airports named in the directions for stadiums abroad, and those near stadiums that have none yet
+    with open(os.path.join(HERE, '..', 'js', 'abroad.js'), encoding='utf-8') as f:
+        near |= set(re.findall(r"\br\('([A-Z]{3})'", f.read()))
+    near |= {c for k, v in load('venues.json')['venues'].items() if k[0].isalpha() and v[4].split('|')[-1] for c, _ in v[3]}
+    want = sorted(c for c in near if c in airports and c not in us and from_us[c] < PLENTY)
     title = lambda c: TITLES.get(c) or airports[c][3]
     hubs = {c for c, n in from_us.items() if n >= HUB and c in airports}
     cache = sys.argv[sys.argv.index('--cached') + 1] if '--cached' in sys.argv else None

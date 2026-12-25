@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=37">
-<link rel="modulepreload" href="js/app.js?v=37">
-<link rel="modulepreload" href="js/core.js?v=37">
-<link rel="modulepreload" href="js/data.js?v=37">
+<link rel="stylesheet" href="css/styles.css?v=38">
+<link rel="modulepreload" href="js/app.js?v=38">
+<link rel="modulepreload" href="js/core.js?v=38">
+<link rel="modulepreload" href="js/data.js?v=38">
 </head>
 <body>
 <header class="top">
@@ -46,7 +46,8 @@
   <section class="bar" aria-label="What to show">
     <div class="pick">
       <div class="tabs" role="tablist" aria-label="What kind of event">
-        <button type="button" role="tab" id="tab-pro" data-tab="pro">Professional</button>
+        <button type="button" role="tab" id="tab-pro" data-tab="pro">Pro</button>
+        <button type="button" role="tab" id="tab-world" data-tab="world">World</button>
         <button type="button" role="tab" id="tab-college" data-tab="college">College</button>
         <button type="button" role="tab" id="tab-events" data-tab="events">Events</button>
         <button type="button" role="tab" id="tab-fav" data-tab="fav"><span aria-hidden="true">★</span> Favorites</button>
@@ -162,7 +163,8 @@
   <form method="dialog" id="favForm">
     <h2 id="favDlgTitle">Favorite leagues</h2>
     <p class="hint">Every game in these shows on your Favorites tab. To follow one team, open any of its games and tap the star by its name.</p>
-    <fieldset class="row"><legend>Professional</legend><div class="airlines" id="favPro"></div></fieldset>
+    <fieldset class="row"><legend>Pro</legend><div class="airlines" id="favPro"></div></fieldset>
+    <fieldset class="row"><legend>World</legend><div class="airlines" id="favWorld"></div></fieldset>
     <fieldset class="row"><legend>College</legend><div class="airlines" id="favCollege"></div></fieldset>
     <fieldset class="row"><legend>Events</legend><div class="airlines" id="favEvents"></div></fieldset>
     <div class="dlg-foot">
@@ -242,6 +244,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=37"></script>
+<script type="module" src="js/app.js?v=38"></script>
 </body>
 </html>
