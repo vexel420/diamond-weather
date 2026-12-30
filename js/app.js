@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=41';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=42';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadKbo, nextKboDate, matchName, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=41';
+} from './core.js?v=42';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -312,6 +312,12 @@ const shortDay = d => niceDate(d, { weekday: 'short' });
 const tripDays = (g, t) => `Leave ${shortDay(t.outDay)}${t.homeDay ? `, home ${shortDay(t.homeDay)}` : ''}`;
 const airlineText = () => prefs.airlines.length ? prefs.airlines.map(a => AIRLINE_NAME[a] || a).join(', ') : 'any airline';
 const monthName = m => m ? new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
+// How full the way home usually runs abroad: its fullest leg, taking the emptiest airline on each leg
+function homeFull(t) {
+  const legs = (t.back?.[0]?.legs || []).map(rows => Math.min(...rows.map(r => r.full).filter(Boolean)));
+  const known = legs.filter(Number.isFinite);
+  return known.length ? Math.max(...known) : null;
+}
 function tripFact(g) {
   const arr = mainArrival(g);
   if (!arr) return `<div class="fact"><div class="k"><span class="dot"></span> No arrival time</div><div class="s">No airport notes here</div></div>`;
@@ -323,12 +329,14 @@ function tripFact(g) {
   if (t.getHome?.label === 'risky' && ['day', 'red', 'early'].includes(t.kind)) tone = Math.min(tone, 2);
   const tz = c => AIRPORTS[c]?.[3];
   const n = k => `${k} flight${k === 1 ? '' : 's'}`;
-  let sub;
+  let sub, chip = '';
   if (t.kind === 'local') sub = 'No flight needed';
   else if (t.kind === 'nodata') sub = `To ${t.airport} on ${airlineText()}`;
   else if (t.kind === 'routes') {
     const w = t.out[0], airs = [...new Set(w.main.map(r => AIRLINE_NAME[r.air[0]] || r.air[0]))];
     sub = `${viaText(w)} on ${airs.slice(0, 2).join(' or ')}, about ${hoursText(w.mins)}`;
+    const f = homeFull(t);
+    if (f != null && !g.tbd) { chip = ` <span class="fu${f >= 90 ? ' hi' : f < 75 ? ' lo' : ''}">Home ${f}% full</span>`; tone = f >= 90 ? 1 : f < 75 ? 3 : 2; }
   }
   else if (t.kind === 'none') sub = `Nothing on ${airlineText()} in the schedule`;
   else if (t.kind === 'red') sub = `${n(t.out.length + t.more)} there in time, overnight home`;
@@ -339,7 +347,7 @@ function tripFact(g) {
   if (t.from && t.from !== prefs.home && t.kind !== 'nodata') sub = t.kind === 'local' ? `Near ${t.from}, no flight needed` : `From ${t.from}: ${sub}`;
   if (g.tbd && t.kind !== 'local') sub = 'Start time not confirmed';
   if (t.live) sub += ' (checked live)';
-  return `<div class="fact"><div class="k"><span class="dot g${tone}"></span> ${t.kind === 'routes' ? tripDays(g, t) : TRIP_LABEL[t.kind]}</div><div class="s">${esc(sub)}</div></div>`;
+  return `<div class="fact"><div class="k"><span class="dot g${tone}"></span> ${t.kind === 'routes' ? tripDays(g, t) : TRIP_LABEL[t.kind]}</div><div class="s">${esc(sub)}${chip}</div></div>`;
 }
 function priceFact(g) {
   if (g.price != null) return `<div class="price"><div class="amt"><small>from</small>$${g.price}</div><div class="s">Details ${chev}</div></div>`;
@@ -1321,7 +1329,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=41')
+  airportLoad ||= fetch('data/airports.json?v=42')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({

@@ -217,6 +217,9 @@ h3.group small { font-size: 13.5px; font-weight: 450; color: var(--faint); lette
 .fact { min-width: 0; display: grid; gap: 2px; }
 .fact .k { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 7px; letter-spacing: -.01em; }
 .fact .s { font-size: 13px; color: var(--sub); }
+.fact .fu { display: inline-block; white-space: nowrap; margin-top: 3px; padding: 1px 5px; border-radius: 6px; background: var(--wash, #f2f3f5); font-size: 12.5px; }
+.fact .fu.hi { background: var(--bad-wash); color: var(--bad); font-weight: 600; }
+.fact .fu.lo { background: var(--good-wash); color: var(--good); font-weight: 600; }
 .fact svg { flex: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 .dot.g4, .dot.g3 { background: var(--good); } .dot.g2 { background: var(--warn); } .dot.g1 { background: var(--bad); }
