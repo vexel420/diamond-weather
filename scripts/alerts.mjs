@@ -46,7 +46,7 @@ async function loadAll(sports, start, end) {
     if (s === 'launch') jobs.push(C.loadLaunches(start, end));
     if (SHOWS.includes(s) && sgKey) jobs.push(C.loadShows(s, start, end, sgKey));
   }
-  const lists = await Promise.all(jobs.map(j => j.catch(e => { console.warn('A schedule did not load:', e.message); return []; })));
+  const lists = await Promise.all(jobs.map(j => j.catch(e => { console.warn('A schedule did not load:', e.message); return e.partial || []; })));
   return lists.flat().filter(g => sports.includes(g.sport));
 }
 

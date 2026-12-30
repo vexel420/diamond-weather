@@ -1,10 +1,10 @@
-import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=40';
+import { AIRPORTS, TRANSIT_LABEL } from './data.js?v=41';
 import {
   todayStr, addDays, dateInZone, clock, pad, OFFSETS,
   loadBaseball, loadHockey, nextBaseballDate, nextHockeyDate, nhlUpdated, loadEspn, nextEspnDate, loadKbo, nextKboDate, matchName, loadTournaments, nextEventDate, loadLaunches, nextLaunchDate, launchUpdated, loadSky, nextSkyDate, skyCloudText, loadShows,
   attachWeather, attachPrices, attachEspnPrices, attachFlights, scheduleMonth, AIRLINE_NAME, OPERATOR_NAME, checkLive, liveChecked, liveUnitsUsed, LIVE_UNITS, LIVE_FREE, conditionText, precipKind, KIND_WORD, scoreGame, DEPLANE, weatherGrade, skyOf, findPairs, ticketLinks, TRIP_LABEL, miles, planWeekends, bestFirst, loadFactor,
   homesOf, leaveBy, attachAirportWeather, airportZone, ticketTiming, loadChecklists, venueName
-} from './core.js?v=40';
+} from './core.js?v=41';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -160,7 +160,7 @@ async function load() {
   const start = anchor, end = addDays(anchor, prefs.span - 1);
   const sources = SOURCES.filter(x => x.sports.some(sp => activeSports().includes(sp)));
   const lists = await Promise.all(sources.map(x =>
-    x.load(start, end).catch(e => { if (e.nokey) needKey.push(x.label); else { errors.push(x.label); if (x.sports.some(s => SHOWS.includes(s))) sgSaid ||= sgReason(e); console.error(e); } return []; })));
+    x.load(start, end).catch(e => { if (e.nokey) needKey.push(x.label); else { errors.push(x.label); if (x.sports.some(s => SHOWS.includes(s))) sgSaid ||= sgReason(e); console.error(e); } return e.partial || []; })));
   if (seq !== loadSeq) return;
   games = lists.flat().filter(g => activeSports().includes(g.sport) && (prefs.tab !== 'fav' || isFavGame(g)));
   if (!games.length) {
@@ -1321,7 +1321,7 @@ $('cushionIn').innerHTML = [30, 45, 60, 90, 120].map(m => `<option value="${m}">
 // Home airport picker: a searchable list of every airport with airline service
 let airportDb = null, airportLoad = null, pick = null, matches = [], hi = -1;
 function loadAirports() {
-  airportLoad ||= fetch('data/airports.json?v=40')
+  airportLoad ||= fetch('data/airports.json?v=41')
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(d => {
       airportDb = d.list.map(a => ({
